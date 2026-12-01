@@ -4,6 +4,13 @@ All notable changes to ScrollLearn will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.29.0](https://github.com/tasszz2k/scroll-learn/compare/v1.28.0...v1.29.0) (2026-12-01)
+
+
+### Features
+
+* **facebook:** add feed time limit, quiz feed and network ad detection ([c133f41](https://github.com/tasszz2k/scroll-learn/commit/c133f41a4b00d18f9c7e95018adfd5ad338e6d89))
+
 ## [1.28.0](https://github.com/tasszz2k/scroll-learn/compare/v1.27.1...v1.28.0) (2026-11-16)
 
 
