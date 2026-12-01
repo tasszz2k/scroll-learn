@@ -6,7 +6,7 @@
 // then persists the new list to chrome.storage automatically.
 //
 // Bilingual by design: the active learner's keyword list is mixed
-// English / Vietnamese (see CLAUDE.md "Hide posts by keyword" examples), so
+// English / Vietnamese (see AGENTS.md "Hide posts by keyword" examples), so
 // the prompt asks for both. Matching is whole-word and case-insensitive in
 // blocker.ts, so we ask the model to use lowercase to keep the chip list
 // tidy.

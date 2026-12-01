@@ -27,4 +27,4 @@ scrolllearn-extension.zip
 local-test
 .cursor/hooks/state/continual-learning.json
 .cursor/hooks/state/continual-learning-index.json
-AGENTS.md
+AGENTS.local.md
