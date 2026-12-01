@@ -8,6 +8,7 @@ import type {
   GeminiAutoStrategy,
   KeywordGroup,
   MessengerThemeId,
+  FeedPauseStyle,
 } from '../../common/types';
 import { DEFAULT_SETTINGS, GEMINI_API_MODELS, STORAGE_KEYS } from '../../common/types';
 import { newKeywordGroupId } from '../../common/storage';
@@ -626,6 +627,10 @@ export default function Settings({ settings, onSave }: SettingsProps) {
   const ignoreUrlAutoSaveSkipFirst = useRef(true);
   const [messengerAutoSaveStatus, setMessengerAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const messengerAutoSaveSkipFirst = useRef(true);
+  const [networkSignalsAutoSaveStatus, setNetworkSignalsAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const networkSignalsAutoSaveSkipFirst = useRef(true);
+  const [feedLimitAutoSaveStatus, setFeedLimitAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const feedLimitAutoSaveSkipFirst = useRef(true);
   const [keywordInput, setKeywordInput] = useState('');
   const [noteAutoSaveStatus, setNoteAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const noteAutoSaveSkipFirst = useRef(true);
@@ -837,6 +842,43 @@ export default function Settings({ settings, onSave }: SettingsProps) {
     }, 400);
     return () => clearTimeout(timer);
   }, [localSettings.messengerFocusMode, localSettings.messengerTheme, localSettings.messengerHideChatList]);
+
+  // Auto-save the feed-data kill switch so an open Facebook tab stops (or
+  // starts) using network signals without an extra Save click.
+  useEffect(() => {
+    if (networkSignalsAutoSaveSkipFirst.current) {
+      networkSignalsAutoSaveSkipFirst.current = false;
+      return;
+    }
+    setNetworkSignalsAutoSaveStatus('saving');
+    const timer = setTimeout(async () => {
+      await onSaveRef.current({ blockerNetworkSignals: localSettings.blockerNetworkSignals });
+      setNetworkSignalsAutoSaveStatus('saved');
+      setTimeout(() => setNetworkSignalsAutoSaveStatus('idle'), 1500);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [localSettings.blockerNetworkSignals]);
+
+  // Auto-save the feed time limit so an open Facebook tab locks (or unlocks)
+  // without an extra Save click.
+  useEffect(() => {
+    if (feedLimitAutoSaveSkipFirst.current) {
+      feedLimitAutoSaveSkipFirst.current = false;
+      return;
+    }
+    setFeedLimitAutoSaveStatus('saving');
+    const timer = setTimeout(async () => {
+      await onSaveRef.current({
+        feedLimitEnabled: localSettings.feedLimitEnabled,
+        feedLimitMinutes: localSettings.feedLimitMinutes,
+        feedPauseHours: localSettings.feedPauseHours,
+        feedPauseStyle: localSettings.feedPauseStyle,
+      });
+      setFeedLimitAutoSaveStatus('saved');
+      setTimeout(() => setFeedLimitAutoSaveStatus('idle'), 1500);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [localSettings.feedLimitEnabled, localSettings.feedLimitMinutes, localSettings.feedPauseHours, localSettings.feedPauseStyle]);
 
   async function handleSave() {
     setSaving(true);
@@ -1349,6 +1391,72 @@ export default function Settings({ settings, onSave }: SettingsProps) {
               })}
             </tbody>
           </table>
+        </div>
+
+        <div className="card-flat" style={{ padding: '4px 28px', marginTop: 16 }}>
+          <Row
+            label="Learn ads from Facebook feed data"
+            hint={
+              <>
+                Reads the feed data Facebook already sends to your browser to find which posts are ads, so ads stay hidden when Facebook changes how the label looks. Nothing leaves your browser. Turn off if Facebook acts strangely.
+                {networkSignalsAutoSaveStatus === 'saving' && <> · <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>SAVING…</span></>}
+                {networkSignalsAutoSaveStatus === 'saved' && <> · <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>AUTO-SAVED</span></>}
+              </>
+            }
+            last
+          >
+            <ToggleControl
+              on={localSettings.blockerNetworkSignals}
+              onClick={() => toggle('blockerNetworkSignals')}
+              ariaLabel="Learn ads from Facebook feed data"
+            />
+          </Row>
+        </div>
+
+        <div className="card-flat" style={{ padding: '4px 28px', marginTop: 16 }}>
+          <Row
+            label="Limit News Feed time"
+            hint={
+              <>
+                After this many active minutes on the Facebook home feed, the feed pauses in every tab. You cannot unlock it early; only turning this off ends the pause. Search, groups, profiles, and Messenger stay open.
+                {feedLimitAutoSaveStatus === 'saving' && <> · <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>SAVING…</span></>}
+                {feedLimitAutoSaveStatus === 'saved' && <> · <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>AUTO-SAVED</span></>}
+              </>
+            }
+          >
+            <ToggleControl
+              on={localSettings.feedLimitEnabled}
+              onClick={() => toggle('feedLimitEnabled')}
+              ariaLabel="Limit News Feed time"
+            />
+          </Row>
+          <Row label="Feed time" hint="Active minutes on the home feed before it pauses. Time counts only while you scroll or type in a visible tab.">
+            <Stepper
+              value={localSettings.feedLimitMinutes}
+              unit="min"
+              min={1}
+              max={120}
+              step={localSettings.feedLimitMinutes < 10 ? 1 : 5}
+              onChange={n => update('feedLimitMinutes', n)}
+            />
+          </Row>
+          <Row label="Pause length" hint="How long the feed stays paused. The time budget starts again from zero after the pause.">
+            <Stepper value={localSettings.feedPauseHours} unit="hr" min={1} max={24} onChange={n => update('feedPauseHours', n)} />
+          </Row>
+          <Row
+            label="While paused, show"
+            hint="Panel: one notice with a quiz card. Quiz feed: your due cards become posts you scroll through like the News Feed; the post in the middle of the screen is the one you answer."
+            last
+          >
+            <StyledSelect<FeedPauseStyle>
+              value={localSettings.feedPauseStyle}
+              onChange={v => update('feedPauseStyle', v)}
+              options={[
+                { value: 'panel', label: 'Panel with one quiz' },
+                { value: 'feed', label: 'Quiz feed (scroll posts)' },
+              ]}
+            />
+          </Row>
         </div>
 
         <div className="card-flat" style={{ padding: '4px 28px', marginTop: 16 }}>

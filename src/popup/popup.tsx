@@ -1,8 +1,7 @@
 /* eslint-disable react-refresh/only-export-components -- popup.tsx is the entry point, not a Vite-HMR module */
 import { createRoot } from 'react-dom/client';
 import { useState, useEffect, useCallback } from 'react';
-import type { Card, Deck, MessengerThemeId, Stats, Settings, UpdateInfo } from '../common/types';
-import type { BlockedCounts } from '../content/blocker';
+import type { Card, Deck, FeedBudgetState, MessengerThemeId, Stats, Settings, UpdateInfo } from '../common/types';import type { BlockedCounts, BlockerHealth } from '../content/blocker';
 import { isExtensionHost, isHostAllowed, parseRegexEntry } from '../common/allowlist';
 import { isMessengerRoute } from '../common/messengerRoute';
 import DeckDropdown from '../dashboard/components/DeckDropdown';
@@ -21,6 +20,7 @@ interface PopupState {
   loading: boolean;
   blockedCount: number;
   blockedCounts: BlockedCounts | null;
+  blockerHealth: BlockerHealth | null;
   updateInfo: UpdateInfo | null;
   /** Active tab is a local file (file://...). */
   isFileUrl: boolean;
@@ -32,6 +32,7 @@ interface PopupState {
   fileAccessAllowed: boolean;
   /** Active tab is Messenger (facebook.com/messages/...). */
   isMessenger: boolean;
+  feedBudget: FeedBudgetState | null;
 }
 
 /** Promisified wrapper for the callback-style file-scheme access check. */
@@ -142,16 +143,19 @@ function Popup() {
     loading: true,
     blockedCount: 0,
     blockedCounts: null,
+    blockerHealth: null,
     updateInfo: null,
     isFileUrl: false,
     fileUrl: '',
     isLocalPdf: false,
     fileAccessAllowed: false,
     isMessenger: false,
+    feedBudget: null,
   });
 
   // Transient feedback for the "save copied text" action on file:// PDFs.
   const [clipboardMsg, setClipboardMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [sampleMsg, setSampleMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -164,12 +168,13 @@ function Popup() {
       const isMessenger = url ? isMessengerRoute(url.hostname, url.pathname) : false;
       const fileAccessAllowed = await getFileSchemeAccess();
 
-      const [statsResponse, settingsResponse, decksResponse, cardsResponse, updateResponse] = await Promise.all([
+      const [statsResponse, settingsResponse, decksResponse, cardsResponse, updateResponse, feedBudgetResponse] = await Promise.all([
         chrome.runtime.sendMessage({ type: 'get_stats' }),
         chrome.runtime.sendMessage({ type: 'get_settings' }),
         chrome.runtime.sendMessage({ type: 'get_decks' }),
         chrome.runtime.sendMessage({ type: 'get_cards' }),
         chrome.runtime.sendMessage({ type: 'get_update_info' }),
+        chrome.runtime.sendMessage({ type: 'get_feed_budget' }),
       ]);
 
       const cardCounts: Record<string, number> = {};
@@ -192,11 +197,13 @@ function Popup() {
 
       let blockedCount = 0;
       let blockedCounts: BlockedCounts | null = null;
+      let blockerHealth: BlockerHealth | null = null;
       if (tab?.id) {
         try {
           const countResponse = await chrome.tabs.sendMessage(tab.id, { type: 'get_blocked_count' });
           blockedCount = countResponse?.count || 0;
           blockedCounts = countResponse?.counts || null;
+          blockerHealth = countResponse?.health || null;
         } catch {
           // Content script may not be running on this tab
         }
@@ -214,12 +221,14 @@ function Popup() {
         loading: false,
         blockedCount,
         blockedCounts,
+        blockerHealth,
         updateInfo: updateResponse?.ok ? updateResponse.data : null,
         isFileUrl,
         fileUrl,
         isLocalPdf,
         fileAccessAllowed,
         isMessenger,
+        feedBudget: feedBudgetResponse?.ok ? feedBudgetResponse.data : null,
       });
     } catch (error) {
       console.error('Failed to load popup data:', error);
@@ -419,6 +428,24 @@ function Popup() {
     }
   }
 
+  // A sanitized copy of one feed post lets the user report a Facebook layout
+  // change without sharing names, links or images.
+  async function copyBlockerSample() {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const res = tab?.id
+      ? await chrome.tabs.sendMessage(tab.id, { type: 'get_blocker_sample' }).catch(() => null)
+      : null;
+    const sample: string | undefined = res?.sample;
+    if (!sample) {
+      setSampleMsg({ text: 'No feed post found - scroll the feed first', ok: false });
+      return;
+    }
+    const copied = await navigator.clipboard.writeText(sample).then(() => true, () => false);
+    setSampleMsg(copied
+      ? { text: 'Sample copied', ok: true }
+      : { text: 'Could not copy to the clipboard', ok: false });
+  }
+
   async function toggleBlockingSetting(key: keyof Settings) {
     if (!state.settings) return;
     const newSettings = { ...state.settings, [key]: !state.settings[key] };
@@ -456,7 +483,7 @@ function Popup() {
     );
   }
 
-  const { stats, settings, currentSite, decks, cardCounts, dueCounts, learnedCounts, totalDue, blockedCount, blockedCounts, updateInfo, isFileUrl, fileUrl, isLocalPdf, fileAccessAllowed, isMessenger } = state;
+  const { stats, settings, currentSite, decks, cardCounts, dueCounts, learnedCounts, totalDue, blockedCount, blockedCounts, blockerHealth, updateInfo, isFileUrl, fileUrl, isLocalPdf, fileAccessAllowed, isMessenger, feedBudget } = state;
   const localFileCaptureOn = settings?.noteCaptureLocalFiles !== false;
   const updateAvailable = !!updateInfo?.updateAvailable;
   const currentVersion = chrome.runtime.getManifest().version;
@@ -860,6 +887,38 @@ function Popup() {
               <ToggleRow label="Sponsored"        checked={settings.hideFacebookSponsored} onChange={() => toggleBlockingSetting('hideFacebookSponsored')} />
               <ToggleRow label="Suggested"        checked={settings.hideFacebookSuggested} onChange={() => toggleBlockingSetting('hideFacebookSuggested')} />
               <ToggleRow label="Strangers' posts" checked={settings.hideFacebookStrangers} onChange={() => toggleBlockingSetting('hideFacebookStrangers')} />
+              <ToggleRow label="Learn ads from feed data" checked={settings.blockerNetworkSignals} onChange={() => toggleBlockingSetting('blockerNetworkSignals')} />
+              <ToggleRow label="Copy buttons on posts (debug)" checked={settings.blockerDebugCopyButtons} onChange={() => toggleBlockingSetting('blockerDebugCopyButtons')} />
+              {settings.feedLimitEnabled && feedBudget && (
+                <div className="toggle-row">
+                  <span className="label-text">News Feed limit</span>
+                  <span
+                    className="mono"
+                    style={{ fontSize: 11.5, color: feedBudget.lockedUntil !== null ? 'var(--bad, #dc2626)' : 'var(--ink-3)' }}
+                  >
+                    {feedBudget.lockedUntil !== null
+                      ? <>Paused until {new Date(feedBudget.lockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</>
+                      : <>{Math.floor(feedBudget.usedMs / 60_000)} / {settings.feedLimitMinutes} min</>}
+                  </span>
+                </div>
+              )}
+              {settings.hideFacebookSponsored && (blockerHealth?.verdict === 'dom-outdated' || blockerHealth?.verdict === 'maybe-outdated') && (
+                <div className="site-row">
+                  <div>
+                    <div className="head">Ad detection may be outdated</div>
+                    <div className="sub">
+                      {sampleMsg
+                        ? <span style={{ color: sampleMsg.ok ? 'var(--good, #16a34a)' : 'var(--bad, #dc2626)' }}>{sampleMsg.text}</span>
+                        : blockerHealth.verdict === 'dom-outdated'
+                          ? <>Facebook sent ads that ScrollLearn could not find on the page.</>
+                          : <>No ads found after {blockerHealth.unitsSeen} posts. Facebook may have changed its layout.</>}
+                    </div>
+                  </div>
+                  <button type="button" className="btn btn-ghost" onClick={copyBlockerSample}>
+                    Copy sample
+                  </button>
+                </div>
+              )}
             </>
           )}
           {isInstagram && (

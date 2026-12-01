@@ -71,11 +71,20 @@ export function entryMatchesUrl(
   return target === e || target.startsWith(e + '/');
 }
 
+// Pages the blocker never filters, whatever the user's list says. On a search
+// page the user asked for these results, so hiding any of them is wrong. Kept
+// out of `blockerIgnoredUrls` so existing users get it without a settings
+// migration and cannot remove it by accident.
+export const ALWAYS_IGNORED_URLS: readonly string[] = ['facebook.com/search'];
+
 export function isUrlIgnored(
   entries: readonly string[],
   host: string,
   pathname: string,
 ): boolean {
+  for (const entry of ALWAYS_IGNORED_URLS) {
+    if (entryMatchesUrl(entry, host, pathname)) return true;
+  }
   if (!entries || entries.length === 0) return false;
   for (const entry of entries) {
     if (entryMatchesUrl(entry, host, pathname)) return true;

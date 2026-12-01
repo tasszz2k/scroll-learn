@@ -15,7 +15,8 @@
     "nativeMessaging",
     "sidePanel",
     "offscreen",
-    "clipboardRead"
+    "clipboardRead",
+    "scripting"
   ],
   "host_permissions": [
     "https://www.facebook.com/*",
@@ -48,6 +49,17 @@
     "default_path": "src/sidebar/sidebar.html"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://*.facebook.com/*",
+        "https://*.youtube.com/*",
+        "https://*.instagram.com/*"
+      ],
+      "js": [
+        "src/content/blockerBoot.ts"
+      ],
+      "run_at": "document_start"
+    },
     {
       "matches": [
         "https://*.facebook.com/*",

@@ -16,8 +16,9 @@ import { instagramDetector, isInstagramFeedPage } from './instagram';
 import { normalizeText } from '../common/parser';
 import { renderBackExtraHTML } from '../common/markdown';
 import { speak, stopSpeaking, isSpeechSupported } from '../common/speak';
-import { startBlocker, updateBlocker, getBlockedCount, getBlockedCounts } from './blocker';
 import { startMessengerTheme, updateMessengerTheme } from './messenger';
+import { FEED_PAUSE_QUIZ_SLOT_ID, QUIZ_FEED_LIST_ID } from './feedPause';
+import { createQuizFeed } from './quizFeed';
 
 // State
 let currentDetector: DomainDetector | null = null;
@@ -31,6 +32,11 @@ let currentCard: Card | null = null;
 let scrollBlockHandler: ((e: Event) => void) | null = null;
 let isRetryMode = false;
 let shuffledIndices: number[] = []; // Track shuffled option order for current MCQ card
+// Set while the quiz lives inside the feed pause panel instead of floating
+// over the feed. Cards then loop until the panel goes away.
+let quizHost: HTMLElement | null = null;
+let panelSlot: HTMLElement | null = null;
+let quizFeedList: HTMLElement | null = null;
 
 // Session stats
 interface SessionStats {
@@ -78,9 +84,8 @@ async function initialize() {
   // Load settings
   await loadSettings();
 
-  // Start content blocker (independent of quiz system)
-  startBlocker(settings);
-  // Messenger focus mode / theme, also independent of the quiz on/off switch.
+  // The content blocker starts earlier, from blockerBoot.ts at document_start.
+  // Messenger focus mode / theme is independent of the quiz on/off switch.
   startMessengerTheme(settings);
 
   // Listen for settings changes and reload
@@ -88,19 +93,21 @@ async function initialize() {
     if (areaName === 'local' && changes[STORAGE_KEYS.SETTINGS]) {
       const old = changes[STORAGE_KEYS.SETTINGS].oldValue as Settings | undefined;
       const next = changes[STORAGE_KEYS.SETTINGS].newValue as Settings | undefined;
-      // Skip blocker reload when only keywordHits changed (stats-only write from
-      // increment_keyword_hits). Reloading calls unhideAll() which would un-hide
-      // posts immediately after hiding them, causing an infinite loop.
+      // keywordHits changes on every blocked keyword post; it does not affect
+      // the Messenger look, so skip the reload.
       if (old && next) {
         const strip = (s: Settings) => { const { keywordHits: _kh, ...rest } = s; return rest; };
         if (JSON.stringify(strip(old)) === JSON.stringify(strip(next))) return;
       }
       loadSettings().then(() => {
-        updateBlocker(settings);
         updateMessengerTheme(settings);
       });
     }
   });
+
+  // The pause panel quiz belongs to the feed time limit, not to the in-feed
+  // quiz switch, so it starts before the site-disabled return below.
+  watchFeedPauseSlot();
 
   // Check if site is enabled
   const domainKey = getDomainKey();
@@ -109,12 +116,91 @@ async function initialize() {
     console.log('[ScrollLearn] Site is disabled');
     return;
   }
-  
+
   // Start observing
   startObserver();
   
   // Initial check
   checkAndInjectQuiz();
+}
+
+/**
+ * The feed pause panel (feedPause.ts, a separate content script) is attached
+ * straight to <html>, so watching its direct children is enough to see the
+ * quiz slot appear and disappear.
+ */
+function watchFeedPauseSlot() {
+  const check = () => {
+    const slot = document.getElementById(FEED_PAUSE_QUIZ_SLOT_ID);
+    const list = document.getElementById(QUIZ_FEED_LIST_ID);
+    // Stop before start: switching styles swaps both elements in one batch.
+    if (slot !== panelSlot && panelSlot) stopPanelQuiz();
+    if (list !== quizFeedList && quizFeedList) stopQuizFeed();
+    if (slot && slot !== panelSlot) void startPanelQuiz(slot);
+    if (list && list !== quizFeedList) void startQuizFeed(list);
+  };
+  new MutationObserver(check).observe(document.documentElement, { childList: true });
+  check();
+}
+
+async function startPanelQuiz(slot: HTMLElement) {
+  // A floating quiz may be open when the time limit runs out.
+  if (isQuizActive) closeQuiz();
+  panelSlot = slot;
+  quizHost = slot;
+  isQuizActive = true;
+  await loadTodayStats();
+  if (quizHost !== slot) return;
+  await loadNextCard();
+}
+
+function stopPanelQuiz() {
+  panelSlot = null;
+  quizHost = null;
+  closeQuiz();
+}
+
+// The quiz feed (feed pause "Quiz feed" style) lives in quizFeed.ts. Every
+// post is its own answerable card; it reuses this module's grading helpers.
+const quizFeed = createQuizFeed({
+  getSettings: () => settings,
+  grade: (card, answer) => gradeAnswerLocally(card, answer),
+  answerDisplay: (card) => getCorrectAnswerDisplay(card),
+  diffHTML: (user, correct) => generateInlineDiff(user, correct),
+  clozeAnswers: (back) => parseClozeAnswersFromBack(back),
+  confirmDelete: () => showDeleteConfirmationDialog(),
+});
+
+async function startQuizFeed(list: HTMLElement) {
+  if (isQuizActive) closeQuiz();
+  quizFeedList = list;
+  isQuizActive = true;
+  await quizFeed.start(list);
+}
+
+function stopQuizFeed() {
+  quizFeedList = null;
+  quizFeed.stop();
+  closeQuiz();
+}
+
+function showPanelEmpty(text: string) {
+  if (!quizHost) return;
+  removeQuizUI();
+  currentCard = null;
+  const note = document.createElement('p');
+  note.className = 'scrolllearn-quiz-panel-empty';
+  note.textContent = text;
+  quizHost.replaceChildren(note);
+}
+
+/**
+ * After a card is done: the panel quiz moves on to the next card, the
+ * floating quiz closes so the user can scroll again.
+ */
+function finishCard() {
+  if (quizHost) void loadNextCard();
+  else closeQuiz();
 }
 
 /**
@@ -355,6 +441,20 @@ async function showQuiz() {
  * Inject quiz UI into the page
  */
 function injectQuizUI(card: Card) {
+  if (quizHost) {
+    // The feed is already hidden and locked, so no overlay or scroll block.
+    removeQuizUI();
+    const embedded = document.createElement('div');
+    embedded.id = QUIZ_CONTAINER_ID;
+    embedded.className = 'scrolllearn-quiz-container scrolllearn-quiz-embedded';
+    embedded.innerHTML = buildQuizHTML(card);
+    quizHost.replaceChildren(embedded);
+    setupQuizEventListeners(card);
+    const first = embedded.querySelector('button, input');
+    if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+    return;
+  }
+
   // CRITICAL: Save scroll position BEFORE any DOM changes
   const savedScrollY = window.scrollY;
   const savedScrollX = window.scrollX;
@@ -928,6 +1028,17 @@ function handleKeyDown(e: KeyboardEvent) {
 
   // Pause quiz shortcuts while a confirmation dialog is open.
   if (document.getElementById(DELETE_CONFIRM_ID)) return;
+
+  // The page stays usable around the pause panel quiz (for example the
+  // Facebook search box), so typing in other fields must not drive the quiz.
+  const keyTarget = e.target as HTMLElement | null;
+  if (
+    keyTarget &&
+    !container.contains(keyTarget) &&
+    (keyTarget.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(keyTarget.tagName))
+  ) {
+    return;
+  }
   
   // Number keys for MCQ
   if (currentCard.kind.startsWith('mcq') && e.key >= '1' && e.key <= '9') {
@@ -1327,12 +1438,16 @@ function showContinueButton() {
   
   actionsContainer.innerHTML = `
     <button class="scrolllearn-quiz-btn scrolllearn-quiz-btn-primary" id="ss-continue">
-      Continue Scrolling
+      ${quizHost ? 'Next card' : 'Continue Scrolling'}
     </button>
   `;
   
   const continueBtn = document.getElementById('ss-continue');
   continueBtn?.addEventListener('click', () => {
+    if (quizHost) {
+      finishCard();
+      return;
+    }
     closeQuiz();
     
     // Apply pause if configured
@@ -1373,7 +1488,7 @@ function showNextCardButton() {
   
   const skipBtn = document.getElementById('ss-skip-continue');
   skipBtn?.addEventListener('click', () => {
-    closeQuiz();
+    finishCard();
   });
   
   nextCardBtn?.focus();
@@ -1575,11 +1690,20 @@ async function loadNextCard() {
   shuffledIndices = [];
 
   try {
-    const response = await chrome.runtime.sendMessage({
-      type: 'get_next_card_for_domain',
-      domain: getDomainKey(),
-    });
-    
+    // The panel quiz skips the domain checks of get_next_card_for_domain:
+    // a quiz cooldown (pause_site) must not empty the pause panel.
+    const response = await chrome.runtime.sendMessage(
+      quizHost
+        ? { type: 'get_next_study_card', deckId: settings.activeDeckId ?? undefined }
+        : { type: 'get_next_card_for_domain', domain: getDomainKey() },
+    );
+    if (!quizHost && !document.getElementById(QUIZ_CONTAINER_ID)) return;
+
+    if (quizHost && (!response.ok || !response.data)) {
+      showPanelEmpty('No cards due right now. Come back to study later.');
+      return;
+    }
+
     if (!response.ok || !response.data) {
       console.log('[ScrollLearn] No more cards available');
       // Show message and allow continuing
@@ -1601,7 +1725,9 @@ async function loadNextCard() {
     
     // Update the quiz UI with the new card
     const container = document.getElementById(QUIZ_CONTAINER_ID);
-    if (container) {
+    if (quizHost && !container) {
+      injectQuizUI(currentCard);
+    } else if (container) {
       container.innerHTML = buildQuizHTML(currentCard);
       setupQuizEventListeners(currentCard);
       
@@ -1616,6 +1742,11 @@ async function loadNextCard() {
     (window as unknown as { ssQuizStartTime: number }).ssQuizStartTime = Date.now();
     
   } catch (error) {
+    if (quizHost) {
+      showPanelEmpty('Could not load a card. Reload the page to try again.');
+      if (!isExtensionContextInvalidated(error)) console.error('[ScrollLearn] Failed to load next card:', error);
+      return;
+    }
     console.error('[ScrollLearn] Failed to load next card:', error);
     closeQuiz();
   }
@@ -1631,7 +1762,7 @@ async function handleSkip(card: Card) {
       cardId: card.id,
       snoozeMinutes: 10,
     });
-    closeQuiz();
+    finishCard();
   } catch (error) {
     if (isExtensionContextInvalidated(error)) return;
     console.error('[ScrollLearn] Failed to skip:', error);
@@ -1647,7 +1778,7 @@ async function handleEdit(card: Card) {
 
   // Open dashboard via background script
   await chrome.runtime.sendMessage({ type: 'open_dashboard' });
-  closeQuiz();
+  finishCard();
 }
 
 /**
@@ -1664,7 +1795,7 @@ async function handleDelete(card: Card) {
       type: 'delete_card',
       cardId: card.id,
     });
-    closeQuiz();
+    finishCard();
   } catch (error) {
     if (isExtensionContextInvalidated(error)) return;
     console.error('[ScrollLearn] Failed to delete:', error);
@@ -1838,13 +1969,6 @@ function wireSpeakButtons(root: HTMLElement | null): void {
 }
 
 // Handle messages from the popup (blocked count query)
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message.type === 'get_blocked_count') {
-    sendResponse({ count: getBlockedCount(), counts: getBlockedCounts() });
-    return false;
-  }
-});
-
 // Initialize when DOM is ready
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initialize);

@@ -5,22 +5,40 @@
  */
 
 /* Default look: the list goes away and the chat takes the room. */
-html[data-sl-list-hidden]:not([data-sl-msgr-theme="zalo"]) [data-fmess-list] { display: none !important; }
+html[data-sl-list-hidden]:not([data-sl-list-peek]):not([data-sl-msgr-theme="zalo"]) [data-fmess-list] { display: none !important; }
 
 /* Zalo look: fold the list down to its blue rail, as Zalo does, so the rail
    (and its chats button, which brings the list back) stays. */
-html[data-sl-list-hidden][data-sl-msgr-theme="zalo"] [data-fmess-list] {
+html[data-sl-list-hidden]:not([data-sl-list-peek])[data-sl-msgr-theme="zalo"] [data-fmess-list] {
   width: 64px !important;
   min-width: 64px !important;
   max-width: 64px !important;
   flex: 0 0 64px !important;
   overflow: hidden !important;
 }
-html[data-sl-list-hidden][data-sl-msgr-theme="zalo"] [data-fmess-list] > * { display: none !important; }
+html[data-sl-list-hidden]:not([data-sl-list-peek])[data-sl-msgr-theme="zalo"] [data-fmess-list] > * { display: none !important; }
+
+/* Peek (chatList.ts): the list over the chat, for a moment. A narrow window
+   makes Facebook hide or shrink the list, and the hide setting folds it, so
+   this is the only way back to the other chats there. */
+html[data-sl-list-peek] [data-fmess-list] {
+  display: flex !important;
+  flex-direction: column !important;
+  position: fixed !important;
+  inset: 0 auto 0 0 !important;
+  width: min(360px, 90vw) !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  z-index: 4 !important;
+  visibility: visible !important;
+  overflow: hidden auto !important;
+  background: var(--surface-background, #fff);
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.25);
+}
 
 #sl-msgr-list-toggle {
   position: fixed;
-  z-index: 3;
+  z-index: 5;
   top: 50%;
   left: 0;
   width: 14px;
@@ -43,6 +61,6 @@ html[data-sl-list-hidden][data-sl-msgr-theme="zalo"] [data-fmess-list] > * { dis
 #sl-msgr-list-toggle:hover,
 #sl-msgr-list-toggle:focus-visible { opacity: 1; width: 18px; }
 #sl-msgr-list-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
-html[data-sl-list-hidden] #sl-msgr-list-toggle svg { transform: rotate(180deg); }
+#sl-msgr-list-toggle[data-show] svg { transform: rotate(180deg); }
 /* The photo viewer covers the chats; the handle would float over it. */
 html[data-fmess-media] #sl-msgr-list-toggle { display: none; }

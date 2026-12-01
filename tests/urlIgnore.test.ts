@@ -59,6 +59,18 @@ describe('isUrlIgnored', () => {
     expect(isUrlIgnored([], 'facebook.com', '/feed')).toBe(false);
   });
 
+  it('always ignores Facebook search pages, even with an empty list', () => {
+    expect(isUrlIgnored([], 'www.facebook.com', '/search/top')).toBe(true);
+    expect(isUrlIgnored([], 'facebook.com', '/search/posts')).toBe(true);
+    expect(isUrlIgnored([], 'm.facebook.com', '/search')).toBe(true);
+  });
+
+  it('does not treat other Facebook paths as search', () => {
+    expect(isUrlIgnored([], 'facebook.com', '/')).toBe(false);
+    expect(isUrlIgnored([], 'facebook.com', '/searchgroup')).toBe(false);
+    expect(isUrlIgnored([], 'youtube.com', '/search')).toBe(false);
+  });
+
   it('returns true if any entry matches', () => {
     const list = ['instagram.com', 'facebook.com/messages'];
     expect(isUrlIgnored(list, 'facebook.com', '/messages/t/1')).toBe(true);

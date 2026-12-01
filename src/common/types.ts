@@ -88,6 +88,10 @@ export function flattenEnabledKeywords(groups: KeywordGroup[]): string[] {
 
 export type MessengerThemeId = 'default' | 'zalo' | 'cli';
 
+// How the paused Facebook home feed looks: a fixed notice panel with one
+// quiz, or a scrollable feed of quiz posts in place of the real feed.
+export type FeedPauseStyle = 'panel' | 'feed';
+
 export interface Settings {
   showAfterNPosts: number; // Default 5
   pauseMinutesAfterQuiz: number; // Default 0
@@ -109,6 +113,12 @@ export interface Settings {
   hideFacebookStrangers: boolean;
   hideInstagramStrangers: boolean;
   hideByKeyword: boolean;
+  // Use advertiser names read from Facebook's GraphQL feed data as an ad
+  // signal. Kill switch for the page-world network tap.
+  blockerNetworkSignals: boolean;
+  // Debug aid: a "Copy post" bar on every visible Facebook post, so a missed
+  // ad can be reported as a sanitized fixture.
+  blockerDebugCopyButtons: boolean;
   // Pages where the content blocker should NOT run. Each entry matches against
   // the page's `host + pathname` (lowercased). Three forms are accepted:
   //   - Plain host with no slash, e.g. `facebook.com` -> exact host match.
@@ -122,6 +132,13 @@ export interface Settings {
   messengerFocusMode: boolean; // Hide Facebook's top bar inside the chats
   messengerTheme: MessengerThemeId;
   messengerHideChatList: boolean; // Collapse the chat list so only the open chat shows
+  // Facebook home feed time limit. After feedLimitMinutes of active time on
+  // the home feed, the feed locks for feedPauseHours in every tab. There is
+  // no early unlock; turning feedLimitEnabled off is the only way out.
+  feedLimitEnabled: boolean;
+  feedLimitMinutes: number;
+  feedPauseHours: number;
+  feedPauseStyle: FeedPauseStyle;
   // Topic buckets that own the user's keywords. Source of truth -- the UI
   // edits this directly. The content blocker still reads the flat
   // `blockedKeywords` list below, which is auto-recomputed in
@@ -255,10 +272,16 @@ export const DEFAULT_SETTINGS: Settings = {
   hideFacebookStrangers: true,
   hideInstagramStrangers: true,
   hideByKeyword: true,
+  blockerNetworkSignals: true,
+  blockerDebugCopyButtons: false,
   blockerIgnoredUrls: ['facebook.com/messages', 'facebook.com/marketplace/messages'],
   messengerFocusMode: false,
   messengerTheme: 'default',
   messengerHideChatList: false,
+  feedLimitEnabled: false,
+  feedLimitMinutes: 15,
+  feedPauseHours: 2,
+  feedPauseStyle: 'panel',
   keywordGroups: [],
   blockedKeywords: [],
   keywordHits: {},
@@ -474,6 +497,11 @@ export interface OpenPdfViewerMessage {
   fileUrl: string;
 }
 
+export interface GetMessengerThemeCssMessage {
+  type: 'get_messenger_theme_css';
+  theme: Exclude<MessengerThemeId, 'default'>;
+}
+
 export interface GetNextStudyCardMessage {
   type: 'get_next_study_card';
   deckId?: string;
@@ -481,6 +509,14 @@ export interface GetNextStudyCardMessage {
   // "Practice anyway" flow on the Study tab so learners can keep drilling
   // after the daily queue is empty without waiting on the SM-2 schedule.
   practiceMode?: boolean;
+}
+
+// Ordered due cards (snoozed removed, deckName set) for the feed pause quiz
+// feed. Never includes not-yet-due cards: the feed ends with "All caught up".
+export interface GetDueStudyCardsMessage {
+  type: 'get_due_study_cards';
+  deckId?: string;
+  limit?: number;
 }
 
 export interface SaveNoteMessage {
@@ -879,6 +915,25 @@ export interface GetAiHideStatsMessage {
   type: 'get_ai_hide_stats';
 }
 
+// Shared across all Facebook tabs. lockedUntil is a Unix ms timestamp, or
+// null when the feed is not paused.
+export interface FeedBudgetState {
+  usedMs: number;
+  lastActiveAt: number;
+  lockedUntil: number | null;
+}
+
+export const EMPTY_FEED_BUDGET: FeedBudgetState = { usedMs: 0, lastActiveAt: 0, lockedUntil: null };
+
+export interface FeedBudgetAddUsageMessage {
+  type: 'feed_budget_add_usage';
+  ms: number;
+}
+
+export interface GetFeedBudgetMessage {
+  type: 'get_feed_budget';
+}
+
 export type Message =
   | GetNextCardMessage
   | CardAnsweredMessage
@@ -899,7 +954,9 @@ export type Message =
   | OpenDashboardMessage
   | OpenSidePanelMessage
   | OpenPdfViewerMessage
+  | GetMessengerThemeCssMessage
   | GetNextStudyCardMessage
+  | GetDueStudyCardsMessage
   | SaveNoteMessage
   | GetNotesMessage
   | DeleteNoteMessage
@@ -928,7 +985,9 @@ export type Message =
   | RecordPronCheckMessage
   | AiQualityReviewMessage
   | RecordAiHideMessage
-  | GetAiHideStatsMessage;
+  | GetAiHideStatsMessage
+  | FeedBudgetAddUsageMessage
+  | GetFeedBudgetMessage;
 
 // Response Types
 export interface SuccessResponse<T = undefined> {
@@ -1003,6 +1062,8 @@ export const STORAGE_KEYS = {
   // Persistent counters for posts hidden by the AI quality filter, broken
   // down by reason. Powers the "AI content review" panel on the Stats tab.
   AI_HIDE_STATS: 'scrolllearn_ai_hide_stats',
+  // FeedBudgetState for the Facebook home feed time limit.
+  FEED_BUDGET: 'scrolllearn_feed_budget',
 } as const;
 
 // Update Info

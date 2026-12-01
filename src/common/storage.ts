@@ -4,6 +4,7 @@ import type {
   Card,
   DailyStats,
   Deck,
+  FeedBudgetState,
   KeywordGroup,
   Note,
   Notebook,
@@ -14,7 +15,8 @@ import type {
   IpaProgress,
   IpaStudyStats,
 } from './types';
-import { STORAGE_KEYS, DEFAULT_SETTINGS, emptyAiHideStats, flattenEnabledKeywords, generateId } from './types';
+import { STORAGE_KEYS, DEFAULT_SETTINGS, EMPTY_FEED_BUDGET, emptyAiHideStats, flattenEnabledKeywords, generateId } from './types';
+import { applyUsage, normalizeBudget } from './feedBudget';
 
 // Batch size for chunked operations
 const BATCH_SIZE = 100;
@@ -402,6 +404,36 @@ export async function pauseSite(domain: string, minutes: number): Promise<void> 
 export async function isSitePaused(domain: string): Promise<boolean> {
   const sites = await getPausedSites();
   return sites.some(s => s.domain === domain);
+}
+
+// Feed Budget Operations (Facebook home feed time limit)
+
+// Raw stored state. Content scripts read this at document_start, so they
+// apply normalizeBudget themselves instead of waking the service worker.
+export async function getRawFeedBudget(): Promise<FeedBudgetState> {
+  const state = await get<FeedBudgetState>(STORAGE_KEYS.FEED_BUDGET, EMPTY_FEED_BUDGET);
+  return { ...EMPTY_FEED_BUDGET, ...state };
+}
+
+export async function getFeedBudget(): Promise<FeedBudgetState> {
+  const [state, settings] = await Promise.all([getRawFeedBudget(), getSettings()]);
+  return normalizeBudget(state, Date.now(), settings);
+}
+
+// Several tabs can report usage at the same time. Chaining the
+// read-modify-write keeps one report from overwriting another.
+let feedBudgetQueue: Promise<unknown> = Promise.resolve();
+
+export function addFeedBudgetUsage(ms: number): Promise<FeedBudgetState> {
+  const run = feedBudgetQueue.then(async () => {
+    const [state, settings] = await Promise.all([getRawFeedBudget(), getSettings()]);
+    if (!settings.feedLimitEnabled) return normalizeBudget(state, Date.now(), settings);
+    const next = applyUsage(state, ms, Date.now(), settings);
+    if (next !== state) await set(STORAGE_KEYS.FEED_BUDGET, next);
+    return next;
+  });
+  feedBudgetQueue = run.catch(() => undefined);
+  return run;
 }
 
 // Snoozed Cards Operations

@@ -8,6 +8,8 @@
 // names are taken, and never while an IME is composing (Vietnamese Telex),
 // while a modifier is held, or while focus is inside a dialog or menu.
 
+import { canPeekList, isListPeeking, listUsable, setListPeek } from './chatList';
+
 export type KeyZone = 'composer' | 'search' | 'list' | 'none' | 'other';
 
 export type KeyAction =
@@ -15,6 +17,7 @@ export type KeyAction =
   | 'list-prev'
   | 'open'
   | 'to-list'
+  | 'close-list'
   | 'to-composer'
   | 'to-search'
   | 'new-chat'
@@ -33,7 +36,8 @@ export interface KeyInput {
   composing: boolean;
 }
 
-export function keyAction(zone: KeyZone, k: KeyInput): KeyAction | null {
+// `peek`: the list is shown over the chat (chatList.ts), so Esc closes it.
+export function keyAction(zone: KeyZone, k: KeyInput, peek = false): KeyAction | null {
   if (k.composing || k.key === 'Process' || k.ctrl || k.meta || k.alt) return null;
   if (k.key === 'PageUp' && zone !== 'other' && zone !== 'search') return 'scroll-up';
   if (k.key === 'PageDown' && zone !== 'other' && zone !== 'search') return 'scroll-down';
@@ -65,7 +69,7 @@ export function keyAction(zone: KeyZone, k: KeyInput): KeyAction | null {
         case '?':
           return 'help';
         case 'Escape':
-          return null;
+          return peek ? 'close-list' : null;
       }
       return k.key.length === 1 ? 'type' : null;
     case 'none':
@@ -139,19 +143,29 @@ function focusRow(row: HTMLElement | undefined) {
 
 function moveInList(step: 1 | -1) {
   const all = rows();
-  if (all.length === 0) return;
   const at = all.findIndex(a => a === document.activeElement || a.contains(document.activeElement));
   if (at === -1) {
-    // Entering the list lands on the open chat first, like `pwd`.
-    focusRow(all.find(a => a.getAttribute('aria-current') === 'page') ?? all[0]);
+    toList();
     return;
   }
   focusRow(all[Math.min(all.length - 1, Math.max(0, at + step))]);
 }
 
-function toList() {
+// Entering the list lands on the open chat first, like `pwd`.
+function focusOpenRow(): boolean {
   const all = rows();
+  if (all.length === 0) return false;
   focusRow(all.find(a => a.getAttribute('aria-current') === 'page') ?? all[0]);
+  return true;
+}
+
+// False when there is no list to go to, so the caller leaves the key alone.
+function toList(): boolean {
+  if (listUsable()) return focusOpenRow();
+  if (!canPeekList()) return false;
+  setListPeek(true);
+  if (!focusOpenRow()) requestAnimationFrame(() => void focusOpenRow());
+  return true;
 }
 
 function toComposer(): boolean {
@@ -169,6 +183,7 @@ function openRow(row: HTMLAnchorElement) {
   const from = location.pathname;
   const target = new URL(row.href, location.href).pathname;
   row.click();
+  setListPeek(false);
   if (openTimer !== null) window.clearInterval(openTimer);
   const started = Date.now();
   openTimer = window.setInterval(() => {
@@ -228,19 +243,34 @@ function onKeyDown(event: KeyboardEvent) {
     return;
   }
   const active = document.activeElement;
-  const action = keyAction(zoneOf(active), {
-    key: event.key,
-    shift: event.shiftKey,
-    ctrl: event.ctrlKey,
-    meta: event.metaKey,
-    alt: event.altKey,
-    composing: event.isComposing,
-  });
+  const zone = zoneOf(active);
+  const action = keyAction(
+    zone,
+    {
+      key: event.key,
+      shift: event.shiftKey,
+      ctrl: event.ctrlKey,
+      meta: event.metaKey,
+      alt: event.altKey,
+      composing: event.isComposing,
+    },
+    isListPeeking(),
+  );
   if (!action) return;
 
   // 'type' only moves focus: the key itself must still reach the composer.
   if (action === 'type') {
     toComposer();
+    return;
+  }
+  if (action === 'to-list') {
+    // Esc while replying drops the reply first, as Messenger's [cancel].
+    const cancelReply = document.querySelector<HTMLElement>('[data-fmess-ui="composer-bar"] [role="button"]');
+    const replying = event.key === 'Escape' && zone === 'composer' && document.querySelector('[data-fmess-ui="reply-text"]');
+    if (replying && cancelReply) cancelReply.click();
+    else if (!toList()) return;
+    event.preventDefault();
+    event.stopPropagation();
     return;
   }
   event.preventDefault();
@@ -257,17 +287,9 @@ function onKeyDown(event: KeyboardEvent) {
       if (row) openRow(row);
       break;
     }
-    case 'to-list': {
-      // Esc while replying drops the reply first, as Messenger's [cancel].
-      const cancelReply = document.querySelector<HTMLElement>('[data-fmess-ui="composer-bar"] [role="button"]');
-      if (event.key === 'Escape' && zoneOf(active) === 'composer' && document.querySelector('[data-fmess-ui="reply-text"]') && cancelReply) {
-        cancelReply.click();
-        break;
-      }
-      toList();
-      break;
-    }
     case 'to-composer':
+    case 'close-list':
+      setListPeek(false);
       toComposer();
       break;
     case 'to-search':

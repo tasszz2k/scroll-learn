@@ -1,17 +1,38 @@
 /**
  * Content Blocker
  *
- * Hides Reels, Shorts, Sponsored, and Suggested content from social media feeds.
- * Uses two layers:
- *  1. CSS injection for elements with stable selectors (immediate, flicker-free).
- *  2. MutationObserver for text-based detection (Sponsored, Suggested, etc.).
- *
- * Facebook obfuscates "Sponsored" text using aria-label attributes, invisible
- * characters between letters, and nested spans. Detection must account for this.
+ * Hides Reels, Shorts, Sponsored, Suggested and Strangers content from social
+ * media feeds. Layers, fastest first:
+ *  1. CSS injection for elements with stable selectors (flicker-free).
+ *  2. A batched MutationObserver. On Facebook each batch is reduced to the
+ *     feed units (posts) it touched, and each unit is scored once against the
+ *     independent ad signals in adSignals.ts, including advertiser names the
+ *     page-world network tap reads from GraphQL feed data.
+ *  3. A cheap safety tick that re-checks recently changed units, plus a full
+ *     sweep every 10s for anything the observer missed.
  */
 
 import type { Settings, AiQualityReviewMessage, AiReason, Response, AiQualityReviewResultData } from '../common/types';
 import { isUrlIgnored } from '../common/urlIgnore';
+import {
+  AD_SIGNAL_CONFIG,
+  POST_ANCHOR_SEL,
+  findFeedUnit,
+  isAdLabel,
+  isAdScore,
+  isFlexLabelContainer,
+  isPostLike,
+  normalizeActorName,
+  normalizeLabel,
+  reconstructVisibleText,
+  referencedSymbolIds,
+  scoreFeedUnit,
+  stripInvisible,
+  symbolRefOf,
+  type AdSignal,
+  type ScoreContext,
+} from './adSignals';
+import { COPY_BAR_ATTR, COPY_HOST_ATTR, ensureCopyBar, removeCopyBars } from './postCopyBar';
 
 const STYLE_ID = 'scrolllearn-blocker-styles';
 const HIDDEN_CLASS = 'scrolllearn-hidden';
@@ -23,16 +44,30 @@ const HIDDEN_SEL = `[data-sl-hidden],.${HIDDEN_CLASS}`;
 // Our own injected UI (quiz overlay, scroll blocker, confirm dialog, tooltip)
 // is appended to <body>, so body-level heuristics would otherwise treat it as
 // a feed post and hide the quiz while leaving the blur overlay in place.
-const OWN_UI_SEL = '[id^="scrolllearn-"]';
+// The debug copy bar sits inside posts and has no id, so it uses an attribute.
+const OWN_UI_SEL = '[id^="scrolllearn-"], [data-sl-own-ui]';
 
-// Facebook labels ads as "Sponsored" (legacy, obfuscated) or the newer short
-// "Ad". Every exact-match label check accepts both spellings.
-const AD_LABELS = ['sponsored', 'ad'];
+// Regions that never hold feed posts. A walk that starts here never yields a
+// feed unit, so skip the walk instead of paying for it on every mutation.
+const NON_FEED_REGION_SEL = '[role="navigation"], [role="banner"], [role="complementary"]';
+
+// No hideable unit (post, shelf, nav item, rail section) holds one of these.
+// If a detector picks such an element, its boundary walk went too far, and
+// hiding it would blank the page.
+const PAGE_CHROME_SEL = '[role="main"], [role="feed"], [role="banner"]';
 
 // "Suggested for you" posts render this label as plain (unobfuscated) header
 // text. Exact leaf-span matches only, so organic posts that merely mention the
 // word are not hidden.
 const SUGGESTED_MARKERS = ['suggested for you', 'suggested posts', 'suggested'];
+
+const TAP_SOURCE = 'scrolllearn-fb-tap';
+const BLOCKER_SOURCE = 'scrolllearn-blocker';
+const NETWORK_ACTOR_TTL_MS = 10 * 60 * 1000;
+
+const TICK_MS = 750;
+const LEGACY_TICK_EVERY = 3;
+const FULL_SWEEP_MS = 10_000;
 
 let blockerObserver: MutationObserver | null = null;
 let currentSettings: Settings | null = null;
@@ -45,6 +80,13 @@ let pendingKeywordHits: Record<string, number> = {};
 // to fresh sets in unhideAll so a settings change re-evaluates every post.
 let aiReviewInFlight = new WeakSet<Element>();
 let aiReviewResolved = new WeakSet<Element>();
+
+// Feed units found so far. Lets findFeedUnit stop as soon as a walk reaches a
+// known post instead of re-deriving the boundary on every mutation.
+const knownUnits = new WeakSet<Element>();
+// Units scored below the threshold in the observer pass. The tick re-checks
+// them once, which catches labels whose layout or symbol arrived late.
+let recheckUnits = new Set<Element>();
 
 const AI_TEXT_MAX = 1200;
 const AI_TEXT_MIN = 20;
@@ -209,6 +251,169 @@ function reasonToCategory(reason: AiReason | undefined): BlockCategory {
 }
 
 // ---------------------------------------------------------------------------
+// Health monitor
+// ---------------------------------------------------------------------------
+
+export type BlockerHealthVerdict = 'ok' | 'dom-outdated' | 'maybe-outdated' | 'inactive';
+
+export interface BlockerHealth {
+  verdict: BlockerHealthVerdict;
+  unitsSeen: number;
+  adsHidden: number;
+  networkSponsoredSeen: number;
+  networkMatched: number;
+  signalCounts: Partial<Record<AdSignal, number>>;
+}
+
+const HEALTH_DOM_OUTDATED_MIN_NETWORK = 2;
+const HEALTH_DOM_OUTDATED_MIN_UNITS = 20;
+const HEALTH_MAYBE_OUTDATED_MIN_UNITS = 40;
+
+const health = {
+  unitsSeen: 0,
+  adsHidden: 0,
+  networkSponsoredSeen: 0,
+  networkMatched: 0,
+  signalCounts: {} as Partial<Record<AdSignal, number>>,
+};
+const seenUnits = new WeakSet<Element>();
+const seenNetworkKeys = new Set<string>();
+// Units that scored above zero but below the threshold: the best candidates
+// for a "Copy sample" when detection has drifted.
+let weakUnits: WeakRef<Element>[] = [];
+let firstUnits: WeakRef<Element>[] = [];
+
+function rememberRef(list: WeakRef<Element>[], el: Element, max: number): WeakRef<Element>[] {
+  const next = list.filter(r => {
+    const v = r.deref();
+    return v && v !== el && v.isConnected;
+  });
+  next.push(new WeakRef(el));
+  return next.slice(-max);
+}
+
+export function getBlockerHealth(): BlockerHealth {
+  const s = currentSettings;
+  const base = {
+    unitsSeen: health.unitsSeen,
+    adsHidden: health.adsHidden,
+    networkSponsoredSeen: health.networkSponsoredSeen,
+    networkMatched: health.networkMatched,
+    signalCounts: { ...health.signalCounts },
+  };
+  if (!s || !getHostname().includes('facebook') || !s.hideFacebookSponsored || currentUrlIgnored(s)) {
+    return { verdict: 'inactive', ...base };
+  }
+  let verdict: BlockerHealthVerdict = 'ok';
+  if (
+    s.blockerNetworkSignals !== false &&
+    health.networkSponsoredSeen >= HEALTH_DOM_OUTDATED_MIN_NETWORK &&
+    health.networkMatched === 0 &&
+    health.unitsSeen >= HEALTH_DOM_OUTDATED_MIN_UNITS
+  ) {
+    verdict = 'dom-outdated';
+  } else if (
+    health.unitsSeen >= HEALTH_MAYBE_OUTDATED_MIN_UNITS &&
+    health.adsHidden === 0 &&
+    health.networkSponsoredSeen === 0
+  ) {
+    verdict = 'maybe-outdated';
+  }
+  return { verdict, ...base };
+}
+
+function recordAdHide(signals: AdSignal[]) {
+  health.adsHidden++;
+  for (const sig of signals) health.signalCounts[sig] = (health.signalCounts[sig] ?? 0) + 1;
+  if (signals.includes('networkActor')) health.networkMatched++;
+}
+
+// ---------------------------------------------------------------------------
+// Network signal (advertisers reported by the page-world tap)
+// ---------------------------------------------------------------------------
+
+const networkActors = new Map<string, number>();
+let networkRescanQueued = false;
+let tapListenerInstalled = false;
+
+function activeNetworkActors(s: Settings): ReadonlySet<string> | undefined {
+  if (s.blockerNetworkSignals === false || networkActors.size === 0) return undefined;
+  const cutoff = Date.now() - NETWORK_ACTOR_TTL_MS;
+  for (const [name, ts] of networkActors) {
+    if (ts < cutoff) networkActors.delete(name);
+  }
+  return new Set(networkActors.keys());
+}
+
+/**
+ * Record advertisers from sponsored feed entries. Exported so tests can feed
+ * the signal without a page-world tap.
+ */
+export function ingestNetworkSponsored(actors: string[], ids: string[] = []) {
+  const now = Date.now();
+  let added = false;
+  for (const raw of actors) {
+    const name = normalizeActorName(raw);
+    if (!name) continue;
+    if (!networkActors.has(name)) added = true;
+    networkActors.set(name, now);
+  }
+  const keys = ids.length > 0 ? ids : actors;
+  for (const key of keys) {
+    if (seenNetworkKeys.has(key)) continue;
+    seenNetworkKeys.add(key);
+    health.networkSponsoredSeen++;
+  }
+  if (added) queueNetworkRescan();
+}
+
+// Feed data usually arrives before the post renders, but on a slow device or
+// a replayed buffer the post can already be on screen.
+function queueNetworkRescan() {
+  if (networkRescanQueued) return;
+  networkRescanQueued = true;
+  setTimeout(() => {
+    networkRescanQueued = false;
+    const s = currentSettings;
+    if (!s || !blockerObserver || !document.body) return;
+    if (!s.hideFacebookSponsored || s.blockerNetworkSignals === false) return;
+    const units = new Set<Element>();
+    collectUnits(document.body, units);
+    processFacebookUnits(units, s, false);
+  }, 0);
+}
+
+function postToTap(message: Record<string, unknown>) {
+  try {
+    window.postMessage({ source: BLOCKER_SOURCE, ...message }, window.location.origin);
+  } catch {
+    // ignore
+  }
+}
+
+function installTapListener() {
+  if (tapListenerInstalled) return;
+  tapListenerInstalled = true;
+  // A page script could forge these messages, but the only effect is hiding
+  // posts, so the bridge needs no shared secret.
+  window.addEventListener('message', (event) => {
+    if (event.source !== window) return;
+    const data = event.data as { source?: string; type?: string; actors?: unknown; ids?: unknown } | null;
+    if (!data || data.source !== TAP_SOURCE || data.type !== 'sponsored') return;
+    if (currentSettings?.blockerNetworkSignals === false) return;
+    const actors = Array.isArray(data.actors) ? data.actors.filter((a): a is string => typeof a === 'string') : [];
+    const ids = Array.isArray(data.ids) ? data.ids.filter((a): a is string => typeof a === 'string') : [];
+    ingestNetworkSponsored(actors, ids);
+  });
+}
+
+function syncTap(settings: Settings) {
+  if (!getHostname().includes('facebook')) return;
+  installTapListener();
+  postToTap({ type: 'tap-config', enabled: settings.blockerNetworkSignals !== false });
+}
+
+// ---------------------------------------------------------------------------
 // CSS rules for stable selectors
 // ---------------------------------------------------------------------------
 
@@ -304,6 +509,8 @@ function injectOrUpdateStyle(css: string) {
   if (!style) {
     style = document.createElement('style');
     style.id = STYLE_ID;
+    // At document_start <head> may not exist yet; <html> accepts the style
+    // just as well and the rules apply from the first paint.
     (document.head || document.documentElement).appendChild(style);
   }
   style.textContent = css;
@@ -314,7 +521,7 @@ function removeStyle() {
 }
 
 // ---------------------------------------------------------------------------
-// MutationObserver -- text-based detection
+// Hiding
 // ---------------------------------------------------------------------------
 
 function getHostname(): string {
@@ -323,31 +530,33 @@ function getHostname(): string {
 
 function currentUrlIgnored(settings: Settings | null): boolean {
   if (!settings) return false;
-  const list = settings.blockerIgnoredUrls;
-  if (!list || list.length === 0) return false;
-  return isUrlIgnored(list, window.location.hostname, window.location.pathname);
+  return isUrlIgnored(settings.blockerIgnoredUrls ?? [], window.location.hostname, window.location.pathname);
 }
 
 /**
  * Hide an element.
- * Uses three layers (most → least React-proof):
- *  1. Inline style display:none — React only updates inline style properties it
+ * Uses three layers (most to least React-proof):
+ *  1. Inline style display:none: React only updates inline style properties it
  *     explicitly renders; post containers render no inline styles, so ours persists
  *     through reconciliation.
- *  2. data-sl-hidden attribute — persists through reconciliation (React doesn't
+ *  2. data-sl-hidden attribute: persists through reconciliation (React doesn't
  *     remove data-* attrs it doesn't render), but lost on full node remount.
- *  3. CSS class — fastest for CSS engine; may be reset by React className assignment.
+ *  3. CSS class: fastest for CSS engine; may be reset by React className assignment.
  * Returns true if the element was newly hidden.
  */
-function hideElement(el: Element | null, category: BlockCategory = 'other'): boolean {
+function hideElement(el: Element | null, category: BlockCategory = 'other', signals?: AdSignal[]): boolean {
   if (!el) return false;
+  if (el === document.body || el === document.documentElement) return false;
   if (el.closest(OWN_UI_SEL)) return false;
+  if (el.matches(PAGE_CHROME_SEL) || el.querySelector(PAGE_CHROME_SEL)) return false;
   const htmlEl = el as HTMLElement;
   if (htmlEl.style.getPropertyValue('display') === 'none') return false;
   if (el.hasAttribute('data-sl-hidden')) return false;
   htmlEl.style.setProperty('display', 'none', 'important');
   el.setAttribute('data-sl-hidden', '');
   el.classList.add(HIDDEN_CLASS);
+  // Debug aid: shows in DevTools which signals hid a post.
+  if (signals && signals.length > 0) el.setAttribute('data-sl-ad-signals', signals.join(' '));
   blockedCounts[category]++;
   notifyCountChange();
   return true;
@@ -369,386 +578,155 @@ function closestFeedUnit(start: Element, hostname: string): Element | null {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Legacy marker fallback (posts without a profile_name author block)
+// ---------------------------------------------------------------------------
 
 /**
- * Search the entire document for elements that indicate "Sponsored" content.
- * Returns the indicator elements themselves (the element closest to the label).
- * Uses the same strategies as isFacebookSponsored but globally.
+ * Elements inside `scope` that carry an older "Sponsored"/"Ad" label
+ * rendering. Only used for posts the unit pipeline could not place.
  */
-function findSponsoredIndicators(): Element[] {
+function findLegacyAdMarkers(scope: Element, layout: boolean): Element[] {
   const results: Element[] = [];
+  const doc = scope.ownerDocument;
+  const skip = (el: Element) =>
+    el.closest(HIDDEN_SEL) !== null ||
+    el.closest('[role="article"]') !== null ||
+    el.closest(NON_FEED_REGION_SEL) !== null;
 
-  // Strategy A: aria-label on links (case-insensitive check)
-  for (const link of document.querySelectorAll('a[aria-label]')) {
-    const label = link.getAttribute('aria-label')?.toLowerCase() || '';
-    if (AD_LABELS.includes(label)) {
-      results.push(link);
+  for (const link of scope.querySelectorAll('a[aria-label]')) {
+    if (!skip(link) && isAdLabel(link.getAttribute('aria-label') || '', true)) results.push(link);
+  }
+  for (const el of scope.querySelectorAll('[aria-labelledby]')) {
+    if (skip(el)) continue;
+    const labelEl = doc.getElementById(el.getAttribute('aria-labelledby') || '');
+    if (labelEl && isAdLabel(labelEl.textContent || '', true)) results.push(el);
+  }
+  if (layout) {
+    for (const c of scope.querySelectorAll<HTMLElement>('span[style*="display: flex"], span[style*="display:flex"]')) {
+      if (skip(c) || !isFlexLabelContainer(c)) continue;
+      if (isAdLabel(reconstructVisibleText(c), true)) results.push(c);
     }
   }
-
-  // Strategy B: aria-labelledby pointing to hidden element with "Sponsored"
-  for (const el of document.querySelectorAll('[aria-labelledby]')) {
-    if (el.closest(HIDDEN_SEL)) continue;
-    if (el.closest('[role="article"]')) continue;
-    const labelId = el.getAttribute('aria-labelledby');
-    if (labelId) {
-      const labelEl = document.getElementById(labelId);
-      if (labelEl) {
-        const text = stripInvisible(labelEl.textContent || '').trim().toLowerCase();
-        if (AD_LABELS.includes(text)) {
-          results.push(el);
-        }
-      }
-    }
+  for (const el of scope.querySelectorAll('a[role="link"] span, a span[dir="auto"]')) {
+    if (!skip(el) && isAdLabel(el.textContent || '', true)) results.push(el);
   }
-
-  // Strategy C: Flex containers with obfuscated "Sponsored" text
-  for (const container of document.querySelectorAll<HTMLElement>('span[style*="display: flex"], span[style*="display:flex"]')) {
-    if (container.closest(HIDDEN_SEL)) continue;
-    if (container.closest('[role="article"]')) continue;
-    const children = container.children;
-    if (children.length < 8 || children.length > 80) continue;
-    const text = reconstructVisibleText(container);
-    if (AD_LABELS.includes(text.toLowerCase())) {
-      results.push(container);
-    }
-  }
-
-  // Strategy D: Direct text match on link spans. Both selectors are already
-  // scoped inside an anchor, so accepting the short "ad" label here does not
-  // risk matching a bare "ad" span elsewhere in an organic post.
-  for (const el of document.querySelectorAll('a[role="link"] span, a span[dir="auto"]')) {
-    if (el.closest(HIDDEN_SEL)) continue;
-    if (el.closest('[role="article"]')) continue;
-    const cleaned = stripInvisible(el.textContent || '').trim().toLowerCase();
-    if (AD_LABELS.includes(cleaned)) {
-      results.push(el);
-    }
-  }
-
   return results;
 }
 
 /**
- * Walk up from an ad marker element to find its feed-level container.
- * Facebook does not use role="feed" or role="article" on sponsored posts.
- * Strategy: walk up from the marker, tracking the largest ancestor that
- * does NOT contain any [role="article"] (organic post). Once we hit an
- * ancestor that does contain one, the previous element was the sponsored
- * post boundary.
+ * The pre-scoring boundary walk: largest ancestor that holds no
+ * [role="article"]. Only a fallback, because comment previews use that role
+ * too and cut the walk short. Refuses results that reach page chrome.
  */
-function findAdFeedUnit(marker: Element): Element | null {
+function legacyAdUnit(marker: Element): Element | null {
   let candidate: Element | null = null;
   let current: Element | null = marker;
   while (current && current !== document.body) {
-    if (current.querySelector('[role="article"]')) {
-      break;
-    }
+    if (current.querySelector('[role="article"]')) break;
     candidate = current;
     current = current.parentElement;
+  }
+  if (!candidate || candidate.parentElement === document.body) return null;
+  if (candidate.closest(NON_FEED_REGION_SEL)) return null;
+  if (candidate.querySelector('[role="main"], [role="feed"], [role="navigation"], [role="banner"], [role="complementary"]')) {
+    return null;
   }
   return candidate;
 }
 
-// ---------------------------------------------------------------------------
-// Robust text detection for Facebook/Instagram
-// ---------------------------------------------------------------------------
-
-/**
- * Strip invisible Unicode characters that Facebook injects to break text
- * matching. Keeps only printable ASCII and common Unicode letters.
- */
-function stripInvisible(text: string): string {
-  // Remove zero-width chars, soft hyphens, and other invisible code points
-  return text.replace(/[\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF\u00AD]/g, '');
+function hideLegacyMarkers(scope: Element, layout: boolean) {
+  for (const marker of findLegacyAdMarkers(scope, layout)) {
+    if (marker.closest(HIDDEN_SEL)) continue;
+    const unit = findFeedUnit(marker, knownUnits) || legacyAdUnit(marker);
+    if (unit) hideElement(unit, 'sponsored', ['labelText']);
+  }
 }
+
+// ---------------------------------------------------------------------------
+// Text detection helpers
+// ---------------------------------------------------------------------------
 
 /**
  * Check if an element's visible text or aria-label matches any marker.
- * Uses multiple strategies to defeat obfuscation:
- *  1. Check aria-label attributes (most reliable on Facebook)
- *  2. Check innerText after stripping invisible characters
- *  3. Check textContent after stripping invisible characters
- *  4. Substring matching for longer containers
+ * `useInnerText` enables the substring check on innerText, which forces a
+ * layout, so the observer path leaves it off and only the tick turns it on.
  */
-function elementContainsMarker(el: Element, markers: string[]): boolean {
-  // Strategy 1: aria-label on the element itself or its children
+function elementContainsMarker(el: Element, markers: string[], useInnerText = false): boolean {
+  const lowered = markers.map(m => m.toLowerCase());
   const ariaElements = [el, ...el.querySelectorAll('[aria-label]')];
   for (const node of ariaElements) {
     const label = node.getAttribute('aria-label');
-    if (label) {
-      const cleaned = stripInvisible(label).trim().toLowerCase();
-      for (const marker of markers) {
-        if (cleaned === marker.toLowerCase()) return true;
+    if (label && lowered.includes(stripInvisible(label).trim().toLowerCase())) return true;
+  }
+
+  for (const child of el.querySelectorAll('span, a, div > span, use')) {
+    const cleaned = stripInvisible(child.textContent || '').trim().toLowerCase();
+    if (cleaned && lowered.includes(cleaned)) return true;
+  }
+
+  if (useInnerText) {
+    try {
+      const innerText = stripInvisible((el as HTMLElement).innerText || '').toLowerCase();
+      for (const m of lowered) {
+        // Only at the start of a line, to avoid false positives on long posts.
+        if (innerText.startsWith(m) || innerText.includes('\n' + m)) return true;
       }
+    } catch {
+      // innerText may not be available on non-HTML elements
     }
   }
-
-  // Strategy 2: check all links and spans (text content after cleanup)
-  const textElements = el.querySelectorAll('span, a, div > span, use');
-  for (const child of textElements) {
-    const raw = child.textContent || '';
-    const cleaned = stripInvisible(raw).trim().toLowerCase();
-    if (!cleaned) continue;
-    for (const marker of markers) {
-      if (cleaned === marker.toLowerCase()) return true;
-    }
-  }
-
-  // Strategy 3: check the element's own innerText for substring match
-  // (handles cases where the marker text is scattered across child nodes)
-  try {
-    const innerText = stripInvisible((el as HTMLElement).innerText || '')
-      .toLowerCase();
-    for (const marker of markers) {
-      const m = marker.toLowerCase();
-      // Only do substring match for short markers at the start of text
-      // to avoid false positives on long articles
-      if (innerText.startsWith(m) || innerText.includes('\n' + m)) {
-        return true;
-      }
-    }
-  } catch {
-    // innerText may not be available on non-HTML elements
-  }
-
   return false;
 }
 
 /**
- * Facebook-specific: detect "Sponsored" label near the post header.
- *
- * Facebook aggressively obfuscates the "Sponsored" label to evade detection:
- *  - The text is split into individual character <span> elements
- *  - Decoy/junk characters are mixed in and hidden via CSS classes
- *  - Visible characters are CSS-reordered using the flex container's `order`
- *  - textContent therefore returns scrambled garbage, not "Sponsored"
- *
- * Reliable signals (from most to least reliable):
- *  1. data-ad-rendering-role attribute -- only on ad posts
- *  2. aria-labelledby referencing a hidden element with "Sponsored" text
- *  3. Reconstructing visible text from obfuscated character spans via
- *     getBoundingClientRect (zero-size = hidden, left position = visual order)
- *  4. aria-label="Sponsored" on links (older approach, still sometimes works)
+ * True if `el` contains a leaf span whose exact (invisible-stripped) text is a
+ * suggested marker, skipping the post body and comments so prose that happens
+ * to contain the word does not match.
  */
-function isFacebookSponsored(article: Element): boolean {
-  // Strategy 1 (removed): data-ad-rendering-role is NOT exclusive to ads --
-  // Facebook uses it on ALL posts in their rendering pipeline.
-
-  // Strategy 2: aria-label on links
-  if (article.querySelector(
-    'a[aria-label="Sponsored"], a[aria-label="sponsored"], a[aria-label="Ad"], a[aria-label="ad"]'
-  )) {
-    return true;
+function containsSuggestedLabel(el: Element): boolean {
+  for (const span of el.querySelectorAll('span')) {
+    if (span.querySelector('span')) continue;
+    if (span.closest('[data-ad-rendering-role="story_message"]')) continue;
+    const article = span.closest('[role="article"]');
+    if (article && article !== el && el.contains(article)) continue;
+    if (SUGGESTED_MARKERS.includes(normalizeLabel(span.textContent || ''))) return true;
   }
-
-  // Strategy 3: aria-labelledby pointing to a hidden element whose text
-  // is the unobfuscated label ("Sponsored" or "Ad") used for screen readers.
-  const labelledEls = article.querySelectorAll('[aria-labelledby]');
-  for (const el of labelledEls) {
-    const labelId = el.getAttribute('aria-labelledby');
-    if (labelId) {
-      const labelEl = document.getElementById(labelId);
-      if (labelEl) {
-        const text = stripInvisible(labelEl.textContent || '').trim().toLowerCase();
-        if (AD_LABELS.includes(text)) return true;
-      }
-    }
-  }
-
-  // Strategy 4: Reconstruct visible text from obfuscated character spans.
-  // Facebook renders the label inside a flex container where each character
-  // is a separate <span>. Decoy characters are stacked at a single left
-  // coordinate; visible characters have distinct, sequential left positions.
-  const flexSpans = article.querySelectorAll<HTMLElement>('span[style*="display: flex"]');
-  for (const container of flexSpans) {
-    const children = container.children;
-    if (children.length < 8 || children.length > 80) continue;
-    const text = reconstructVisibleText(container);
-    if (AD_LABELS.includes(text.toLowerCase())) return true;
-  }
-
-  // Strategy 5: Simple text match (non-obfuscated fallback, e.g. mobile web)
-  const candidates = article.querySelectorAll('a[role="link"] span, span[dir="auto"]');
-  for (const el of candidates) {
-    const cleaned = stripInvisible(el.textContent || '').trim().toLowerCase();
-    if (cleaned === 'sponsored') return true;
-    // The short "Ad" label is trusted only as the accessible text of a link
-    // (the ad permalink), never a bare span, so organic posts that merely
-    // contain the word "ad" are not hidden.
-    if (cleaned === 'ad' && el.closest('a[role="link"]')) return true;
-  }
-
   return false;
 }
 
-/**
- * Reconstruct the visually rendered text from a flex container whose children
- * are single-character spans -- some hidden by CSS (zero size) and some
- * reordered via CSS `order` or flex positioning.
- *
- * Facebook stacks all decoy characters at the same left coordinate (a "pile")
- * while visible characters receive distinct, sequential left positions.
- * We detect the pile, extract characters with distinct positions, and recover
- * the first visible character by matching its right edge to the second
- * character's left position.
- */
-function reconstructVisibleText(container: HTMLElement): string {
-  const children = container.children;
-  if (children.length === 0) return '';
-
-  type CharItem = { char: string; left: number; right: number };
-  const items: CharItem[] = [];
-
-  for (let i = 0; i < children.length; i++) {
-    const span = children[i] as HTMLElement;
-    const text = span.textContent || '';
-    if (text.length !== 1) continue;
-
-    const rect = span.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) continue;
-
-    items.push({ char: text, left: rect.left, right: rect.left + rect.width });
+function isFacebookSuggested(unit: Element, layout: boolean): boolean {
+  for (const el of unit.querySelectorAll('[aria-labelledby]')) {
+    const labelEl = document.getElementById(el.getAttribute('aria-labelledby') || '');
+    if (labelEl && SUGGESTED_MARKERS.includes(normalizeLabel(labelEl.textContent || ''))) return true;
   }
-
-  if (items.length === 0) return '';
-
-  // Group by left position (0.5px tolerance) to detect the decoy pile
-  const groups = new Map<number, CharItem[]>();
-  for (const item of items) {
-    let matched = false;
-    for (const [key, group] of groups) {
-      if (Math.abs(item.left - key) < 0.5) {
-        group.push(item);
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) {
-      groups.set(item.left, [item]);
+  if (layout) {
+    for (const c of unit.querySelectorAll<HTMLElement>('span[style*="display: flex"]')) {
+      if (!isFlexLabelContainer(c)) continue;
+      if (SUGGESTED_MARKERS.includes(normalizeLabel(reconstructVisibleText(c)))) return true;
     }
   }
-
-  // Find the pile (largest group of characters sharing a left position)
-  let pileKey = 0;
-  let pileSize = 0;
-  for (const [key, group] of groups) {
-    if (group.length > pileSize) {
-      pileSize = group.length;
-      pileKey = key;
-    }
-  }
-
-  // No clear pile -- fall back to sorting all by left (legacy containers
-  // where decoys have zero width and were already filtered above)
-  if (pileSize < 3) {
-    items.sort((a, b) => a.left - b.left);
-    return items.map(c => c.char).join('');
-  }
-
-  // Separate pile (decoys + first visible char) from distinct (visible 2..N)
-  const pile = groups.get(pileKey)!;
-  const distinct: CharItem[] = [];
-  for (const [key, group] of groups) {
-    if (Math.abs(key - pileKey) >= 0.5) {
-      distinct.push(...group);
-    }
-  }
-
-  distinct.sort((a, b) => a.left - b.left);
-
-  if (distinct.length === 0) return '';
-
-  // The first visible character sits in the pile. Identify it by finding the
-  // pile character whose right edge is closest to the first distinct character.
-  const firstDistinctLeft = distinct[0].left;
-  let bestFirst: CharItem | null = null;
-  let bestDiff = Infinity;
-  for (const item of pile) {
-    const diff = Math.abs(item.right - firstDistinctLeft);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestFirst = item;
-    }
-  }
-
-  const result: string[] = [];
-  if (bestFirst && bestDiff < 2) {
-    result.push(bestFirst.char);
-  }
-  for (const item of distinct) {
-    result.push(item.char);
-  }
-
-  return result.join('');
-}
-
-/**
- * Facebook-specific: detect "Suggested for you" label.
- * Uses the same obfuscation-aware strategies as isFacebookSponsored.
- */
-function isFacebookSuggested(article: Element): boolean {
-  const markers = ['suggested for you', 'suggested'];
-
-  // aria-labelledby
-  const labelledEls = article.querySelectorAll('[aria-labelledby]');
-  for (const el of labelledEls) {
-    const labelId = el.getAttribute('aria-labelledby');
-    if (labelId) {
-      const labelEl = document.getElementById(labelId);
-      if (labelEl) {
-        const text = stripInvisible(labelEl.textContent || '').trim().toLowerCase();
-        if (markers.includes(text)) return true;
-      }
-    }
-  }
-
-  // Obfuscated character spans
-  const flexSpans = article.querySelectorAll<HTMLElement>('span[style*="display: flex"]');
-  for (const container of flexSpans) {
-    const children = container.children;
-    if (children.length < 8 || children.length > 80) continue;
-    const text = reconstructVisibleText(container).toLowerCase();
-    if (markers.some(m => text === m)) return true;
-  }
-
-  // Plain text fallback
-  if (elementContainsMarker(article, ['Suggested for you', 'Suggested'])) return true;
-
-  return false;
+  return containsSuggestedLabel(unit);
 }
 
 /**
  * Facebook-specific: detect posts from accounts the user does not follow.
- * These posts have a visible "Follow" button in the header area. Posts from
- * friends or followed pages show "Following" or no button at all.
- *
- * Also checks data-ad-rendering-role as double coverage for ad-pipeline posts.
+ * These posts have a visible "Follow"/"Join" button next to the author name.
+ * Comments and the post body are skipped, so a "Follow" link in a shared card
+ * or comment thread does not count.
  */
-function isFacebookStranger(article: Element): boolean {
-  if (article.querySelector('[data-ad-rendering-role]')) return true;
-
-  // Look for buttons/links whose trimmed text is exactly "Follow"
-  // in the header area (roughly the first child containers, not the
-  // post body or comments). Facebook wraps the header in the first
-  // few nested divs before the story_message data-ad-rendering-role.
-  const candidates = article.querySelectorAll(
-    '[role="button"], a[role="link"], a[tabindex="0"]'
-  );
+function isFacebookStranger(unit: Element): boolean {
+  const isArticle = unit.getAttribute('role') === 'article';
+  const candidates = unit.querySelectorAll('[role="button"], a[role="link"], a[tabindex="0"], div[tabindex="0"]');
   for (const el of candidates) {
     const text = stripInvisible(el.textContent || '').trim();
-    if (text === 'Follow' || text === 'Join') {
-      // Make sure this is in the header, not in the post body.
-      // The post body is wrapped in [data-ad-rendering-role="story_message"]
-      // or a deeply nested content div. We reject if the element is inside
-      // a story_message container or inside a comment section.
-      if (el.closest('[data-ad-rendering-role="story_message"]')) continue;
-      if (el.closest('[aria-label*="comment" i]')) continue;
-      if (el.closest('[aria-label*="Comment" i]')) continue;
-      return true;
-    }
+    if (text !== 'Follow' && text !== 'Join') continue;
+    if (el.closest('[data-ad-rendering-role="story_message"]')) continue;
+    const article = el.closest('[role="article"]');
+    if (article && article !== unit) continue;
+    if (el.closest('[aria-label*="comment" i]')) continue;
+    if (el.closest(POST_ANCHOR_SEL) || isArticle) return true;
   }
-
   return false;
 }
 
@@ -757,7 +735,6 @@ function isFacebookStranger(article: Element): boolean {
  * These posts have a "Follow" button in the article header.
  */
 function isInstagramStranger(article: Element): boolean {
-  // Instagram article headers use a <header> element
   const header = article.querySelector('header');
   if (!header) return false;
 
@@ -773,92 +750,9 @@ function isInstagramStranger(article: Element): boolean {
   return false;
 }
 
-/**
- * Scan Facebook articles within an element using a detector function.
- */
-function scanFacebookArticles(el: Element, detector: (article: Element) => boolean, category: BlockCategory) {
-  for (const article of el.querySelectorAll('[role="article"]')) {
-    if (detector(article)) hideElement(article, category);
-  }
-  if (el.getAttribute('role') === 'article' && detector(el)) {
-    hideElement(el, category);
-  }
-  // If the element is inside an article and the detector triggers,
-  // walk up to the article level.
-  const parentArticle = el.closest('[role="article"]');
-  if (parentArticle && detector(parentArticle)) {
-    hideElement(parentArticle, category);
-  }
-}
-
-/**
- * Scan for Facebook sponsored posts that lack [role="article"].
- * Checks flex containers with obfuscated "Sponsored" text within `scope`
- * and walks up via findAdFeedUnit to hide the feed unit.
- */
-function scanNonArticleSponsored(scope: Element) {
-  const flexSel = 'span[style*="display: flex"], span[style*="display:flex"]';
-  const candidates: HTMLElement[] = [];
-
-  for (const c of scope.querySelectorAll<HTMLElement>(flexSel)) {
-    if (!c.closest('[role="article"]') && !c.closest(HIDDEN_SEL)) {
-      candidates.push(c);
-    }
-  }
-  if (scope instanceof HTMLElement && scope.matches?.(flexSel) &&
-      !scope.closest('[role="article"]') && !scope.closest(HIDDEN_SEL)) {
-    candidates.push(scope);
-  }
-  const parentFlex = scope.closest?.<HTMLElement>(flexSel);
-  if (parentFlex && !parentFlex.closest('[role="article"]') &&
-      !parentFlex.closest(HIDDEN_SEL)) {
-    candidates.push(parentFlex);
-  }
-
-  for (const container of candidates) {
-    if (container.children.length < 8 || container.children.length > 80) continue;
-    if (AD_LABELS.includes(reconstructVisibleText(container).toLowerCase())) {
-      const unit = findAdFeedUnit(container);
-      if (unit && !unit.hasAttribute('data-sl-hidden')) hideElement(unit, 'sponsored');
-    }
-  }
-}
-
-/**
- * Deterministic, layout-independent scan for Facebook "Sponsored"/"Ad" posts
- * that lack [role="article"]. Facebook's ad label span carries an
- * aria-labelledby pointing to a clean screen-reader element whose text is the
- * unobfuscated label. Because this needs neither getBoundingClientRect nor the
- * obfuscation CSS to have painted, it fires on the MutationObserver pass so ads
- * hide on insertion instead of waiting for the 2s reconstruction tick.
- */
-function scanNonArticleAdLabel(scope: Element) {
-  const sel = '[aria-labelledby]';
-  const candidates: Element[] = [];
-
-  for (const el of scope.querySelectorAll(sel)) {
-    if (!el.closest('[role="article"]') && !el.closest(HIDDEN_SEL)) candidates.push(el);
-  }
-  if (scope.matches?.(sel) &&
-      !scope.closest('[role="article"]') && !scope.closest(HIDDEN_SEL)) {
-    candidates.push(scope);
-  }
-  const parent = scope.closest?.(sel);
-  if (parent && !parent.closest('[role="article"]') && !parent.closest(HIDDEN_SEL)) {
-    candidates.push(parent);
-  }
-
-  for (const el of candidates) {
-    const labelId = el.getAttribute('aria-labelledby');
-    if (!labelId) continue;
-    const labelEl = document.getElementById(labelId);
-    if (!labelEl) continue;
-    const text = stripInvisible(labelEl.textContent || '').trim().toLowerCase();
-    if (!AD_LABELS.includes(text)) continue;
-    const unit = findAdFeedUnit(el);
-    if (unit && !unit.hasAttribute('data-sl-hidden')) hideElement(unit, 'sponsored');
-  }
-}
+// ---------------------------------------------------------------------------
+// Facebook right rail
+// ---------------------------------------------------------------------------
 
 // Facebook's desktop right rail shows ads as a standalone section: a plain
 // <h3>Sponsored</h3> heading followed by ad cards. The heading sits outside any
@@ -876,7 +770,7 @@ const RIGHT_RAIL_MAX_DEPTH = 15;
 const RIGHT_RAIL_MAX_WRAPPERS = 4;
 
 function isAdHeading(el: Element): boolean {
-  return AD_LABELS.includes(stripInvisible(el.textContent || '').trim().toLowerCase());
+  return isAdLabel(el.textContent || '', true);
 }
 
 function rightRailAdSection(heading: Element): Element | null {
@@ -929,114 +823,133 @@ function scanRightRailSponsored(scope: Element) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Facebook feed units
+// ---------------------------------------------------------------------------
+
+const UNIT_ANCHOR_SEL = `${POST_ANCHOR_SEL}, [aria-posinset]`;
+
+function isTopLevelArticle(el: Element): boolean {
+  return el.getAttribute('role') === 'article' && !el.parentElement?.closest('[role="article"]');
+}
+
 /**
- * Scan for Facebook stranger posts that lack [role="article"].
- * Looks for "Follow" buttons inside [data-ad-rendering-role="profile_name"]
- * areas and hides the feed unit.
+ * Add every feed unit that `root` touches to `out`: units inside it (one per
+ * author block) and the unit that contains it. Returns false when none was
+ * found, so the caller can try the legacy marker fallback.
  */
-function scanNonArticleStrangers(scope: Element) {
-  const pnSel = '[data-ad-rendering-role="profile_name"]';
-  const profileNames: Element[] = [];
-
-  for (const pn of scope.querySelectorAll(pnSel)) {
-    if (!pn.closest('[role="article"]') && !pn.closest(HIDDEN_SEL)) {
-      profileNames.push(pn);
+function collectUnits(root: Element, out: Set<Element>): boolean {
+  let found = false;
+  const add = (u: Element | null) => {
+    if (u && !u.closest(HIDDEN_SEL)) {
+      out.add(u);
+      found = true;
     }
-  }
-  if (scope.matches?.(pnSel) &&
-      !scope.closest('[role="article"]') && !scope.closest(HIDDEN_SEL)) {
-    profileNames.push(scope);
-  }
-  const parentPN = scope.closest?.(pnSel);
-  if (parentPN && !parentPN.closest('[role="article"]') &&
-      !parentPN.closest(HIDDEN_SEL)) {
-    profileNames.push(parentPN);
+  };
+
+  const anchors: Element[] = root.matches(UNIT_ANCHOR_SEL) ? [root] : [];
+  for (const a of root.querySelectorAll(UNIT_ANCHOR_SEL)) anchors.push(a);
+  for (const a of anchors) add(findFeedUnit(a, knownUnits));
+
+  if (!found && !root.closest(NON_FEED_REGION_SEL)) {
+    add(findFeedUnit(root, knownUnits));
   }
 
-  for (const pn of profileNames) {
-    const btns = pn.querySelectorAll('[role="button"], a[role="link"], div[tabindex="0"]');
-    let hasFollow = false;
-    for (const btn of btns) {
-      const text = stripInvisible(btn.textContent || '').trim();
-      if (text === 'Follow' || text === 'Join') {
-        hasFollow = true;
-        break;
+  // A post that streamed in alone had no sibling to mark its boundary. Once a
+  // later post reveals the feed level, pick up its earlier siblings too.
+  for (const u of Array.from(out)) {
+    const parent = u.parentElement;
+    if (!parent) continue;
+    for (const sib of parent.children) {
+      if (sib === u || knownUnits.has(sib) || out.has(sib)) continue;
+      if (isPostLike(sib)) {
+        knownUnits.add(sib);
+        add(sib);
       }
     }
-    if (!hasFollow) continue;
-    const unit = findAdFeedUnit(pn);
-    if (unit && !unit.hasAttribute('data-sl-hidden')) hideElement(unit, 'strangers');
-  }
-}
-
-/**
- * True if `el` contains a leaf span whose exact (invisible-stripped) text is a
- * suggested marker. Leaf-only + exact-match keeps this from matching post body
- * prose that happens to contain the word "suggested".
- */
-function containsSuggestedLabel(el: Element): boolean {
-  for (const span of el.querySelectorAll('span')) {
-    if (span.querySelector('span')) continue;
-    const t = stripInvisible(span.textContent || '').trim().toLowerCase();
-    if (SUGGESTED_MARKERS.includes(t)) return true;
-  }
-  return false;
-}
-
-/**
- * Deterministic non-article "Suggested for you" detection. Facebook renders the
- * label as plain (unobfuscated) header text next to the profile_name block on
- * posts that have no [role="article"] wrapper, so the article-only suggested
- * scan misses them entirely. We anchor on the profile_name element (one per
- * post), confirm the nearest header ancestor carries a suggested marker, and
- * hide the feed unit. Layout-independent, so it fires on the observer pass.
- */
-function scanNonArticleSuggested(scope: Element) {
-  const pnSel = '[data-ad-rendering-role="profile_name"]';
-  const profileNames: Element[] = [];
-
-  for (const pn of scope.querySelectorAll(pnSel)) {
-    if (!pn.closest('[role="article"]') && !pn.closest(HIDDEN_SEL)) profileNames.push(pn);
-  }
-  if (scope.matches?.(pnSel) &&
-      !scope.closest('[role="article"]') && !scope.closest(HIDDEN_SEL)) {
-    profileNames.push(scope);
-  }
-  const parentPN = scope.closest?.(pnSel);
-  if (parentPN && !parentPN.closest('[role="article"]') &&
-      !parentPN.closest(HIDDEN_SEL)) {
-    profileNames.push(parentPN);
   }
 
-  for (const pn of profileNames) {
-    // The label is a sibling row of profile_name a few levels up. Stop at the
-    // first (lowest) ancestor carrying the marker so we never reach post body.
-    let header: Element | null = pn.parentElement;
-    let matched = false;
-    for (let i = 0; i < 5 && header && header !== document.body; i++) {
-      if (containsSuggestedLabel(header)) { matched = true; break; }
-      header = header.parentElement;
+  // Older layouts (and m.facebook.com) wrap each post in a top-level article
+  // with no author block; the article itself is the unit. Comment articles
+  // are top-level too in the current layout, so only accept an article that
+  // holds an author block, or any article when the page has none at all.
+  if (!found) {
+    const articles: Element[] = root.matches('[role="article"]') ? [root] : [];
+    for (const a of root.querySelectorAll('[role="article"]')) articles.push(a);
+    const parentArticle = root.parentElement?.closest('[role="article"]');
+    if (parentArticle) articles.push(parentArticle);
+    let pageHasAuthorBlocks: boolean | null = null;
+    for (const a of articles) {
+      if (!isTopLevelArticle(a)) continue;
+      if (!a.querySelector(POST_ANCHOR_SEL)) {
+        pageHasAuthorBlocks ??= document.querySelector(POST_ANCHOR_SEL) !== null;
+        if (pageHasAuthorBlocks) continue;
+      }
+      add(a);
     }
-    if (!matched) continue;
-    const unit = findAdFeedUnit(pn);
-    if (unit && !unit.hasAttribute('data-sl-hidden')) hideElement(unit, 'suggested');
+  }
+  return found;
+}
+
+type UnitDecision = { unit: Element; category: BlockCategory; signals?: AdSignal[] };
+
+/**
+ * Score each unit once and hide the ones that qualify. Every read (including
+ * the getBoundingClientRect calls of flex label reconstruction) happens
+ * before the first write, so a batch costs at most one forced layout.
+ */
+function processFacebookUnits(units: Iterable<Element>, s: Settings, recheck: boolean) {
+  const layout = true;
+  const ctx: ScoreContext = { networkActors: activeNetworkActors(s), layout };
+  const decisions: UnitDecision[] = [];
+  const contentFilters = hasContentFilters(s);
+
+  for (const unit of units) {
+    if (!unit.isConnected || unit.closest(HIDDEN_SEL) || unit.closest(OWN_UI_SEL)) continue;
+    knownUnits.add(unit);
+    if (!seenUnits.has(unit)) {
+      seenUnits.add(unit);
+      health.unitsSeen++;
+      if (firstUnits.length < 3) firstUnits = rememberRef(firstUnits, unit, 3);
+    }
+
+    if (s.hideFacebookSponsored) {
+      const result = scoreFeedUnit(unit, ctx);
+      if (isAdScore(result)) {
+        decisions.push({ unit, category: 'sponsored', signals: result.signals });
+        continue;
+      }
+      if (result.score > 0) weakUnits = rememberRef(weakUnits, unit, 5);
+    }
+    if (s.hideFacebookSuggested && isFacebookSuggested(unit, layout)) {
+      decisions.push({ unit, category: 'suggested' });
+      continue;
+    }
+    if (s.hideFacebookStrangers && isFacebookStranger(unit)) {
+      decisions.push({ unit, category: 'strangers' });
+      continue;
+    }
+    if (!recheck) recheckUnits.add(unit);
+  }
+
+  for (const d of decisions) {
+    if (hideElement(d.unit, d.category, d.signals) && d.category === 'sponsored') {
+      recordAdHide(d.signals ?? []);
+    }
+    recheckUnits.delete(d.unit);
+  }
+
+  if (contentFilters) {
+    for (const unit of units) {
+      if (unit.closest(HIDDEN_SEL)) continue;
+      applyContentFilters(unit, stripInvisible(unit.textContent || ''), s);
+    }
   }
 }
 
-/**
- * Scan Instagram articles within an element for text markers.
- */
-function scanInstagramArticles(el: Element, hostname: string, markers: string[], category: BlockCategory) {
-  for (const article of el.querySelectorAll('article')) {
-    if (elementContainsMarker(article, markers)) hideElement(article, category);
-  }
-  if (el.tagName === 'ARTICLE' && elementContainsMarker(el, markers)) {
-    hideElement(el, category);
-  }
-  if (elementContainsMarker(el, markers)) {
-    hideElement(closestFeedUnit(el, hostname), category);
-  }
-}
+// ---------------------------------------------------------------------------
+// Facebook Reels navigation
+// ---------------------------------------------------------------------------
 
 /**
  * Find and hide Facebook's Reels navigation items by aria-label and text.
@@ -1088,8 +1001,11 @@ function hideFacebookReelsNavByText(el: Element) {
   }
 }
 
+const FB_REELS_NAV_SEL = 'a[aria-label="Reels"][href*="/reel/"], a[href="/reel/"], a[href^="/reel/?"], a[href="/reel"]';
+
 /**
- * Scan an element (and its subtree) for content that should be hidden.
+ * Scan an element (and its subtree) for everything except Facebook feed
+ * units, which the unit pipeline handles.
  */
 function scanElement(el: Element, settings: Settings, hostname: string) {
   if (el.closest(OWN_UI_SEL)) return;
@@ -1099,7 +1015,6 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
 
   // --- Facebook Reels ---
   if (settings.hideFacebookReels && isFacebook) {
-    // Find Reels region by aria-label and walk up to the full block
     const reelsRegions = el.querySelectorAll('div[aria-label="Reels"][role="region"]');
     for (const region of reelsRegions) {
       const parent = region.parentElement?.parentElement || region.parentElement;
@@ -1109,22 +1024,14 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
       const parent = el.parentElement?.parentElement || el.parentElement;
       hideElement(parent, 'reels');
     }
-    // Hide Reels navigation buttons (mobile tab bar + desktop sidebar)
-    const reelsNavButtons = el.querySelectorAll(
-      'a[aria-label="Reels"][href*="/reel/"], a[href="/reel/"], a[href^="/reel/?"], a[href="/reel"]'
-    );
-    for (const btn of reelsNavButtons) {
-      if (!btn.closest('[role="article"]')) {
-        hideElement(btn.parentElement || btn, 'reels');
-      }
+    for (const btn of el.querySelectorAll(FB_REELS_NAV_SEL)) {
+      if (!btn.closest('[role="article"]')) hideElement(btn.parentElement || btn, 'reels');
     }
-    if (el.matches?.('a[aria-label="Reels"][href*="/reel/"], a[href="/reel/"], a[href^="/reel/?"], a[href="/reel"]') &&
-        !el.closest('[role="article"]')) {
+    if (el.matches?.(FB_REELS_NAV_SEL) && !el.closest('[role="article"]')) {
       hideElement(el.parentElement || el, 'reels');
     }
     hideFacebookReelsNavByText(el);
-    const reelLinks = el.querySelectorAll('a[href*="/reel/"]');
-    for (const link of reelLinks) {
+    for (const link of el.querySelectorAll('a[href*="/reel/"]')) {
       const feedUnit = closestFeedUnit(link, hostname) || link.closest('div[data-pagelet]');
       if (feedUnit) hideElement(feedUnit, 'reels');
     }
@@ -1136,12 +1043,10 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
 
   // --- Instagram Reels ---
   if (settings.hideInstagramReels && isInstagram) {
-    const reelLinks = el.querySelectorAll('a[href*="/reel/"]');
-    for (const link of reelLinks) {
+    for (const link of el.querySelectorAll('a[href*="/reel/"]')) {
       hideElement(link.closest('article'), 'reels');
     }
-    const reelsNavLinks = el.querySelectorAll('a[href="/reels/"]');
-    for (const link of reelsNavLinks) {
+    for (const link of el.querySelectorAll('a[href="/reels/"]')) {
       hideElement(link.closest('div') || link.parentElement, 'reels');
     }
   }
@@ -1149,19 +1054,10 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
   // --- YouTube Shorts (observer fallback for sidebar) ---
   if (settings.hideYouTubeShorts && isYouTube) {
     const shortsLinks = el.querySelectorAll(
-      'ytd-guide-entry-renderer a[href="/shorts"], ytd-mini-guide-entry-renderer a[href="/shorts"]'
-    );
-    for (const link of shortsLinks) {
-      hideElement(
-        link.closest('ytd-guide-entry-renderer') ||
-        link.closest('ytd-mini-guide-entry-renderer'),
-        'shorts'
-      );
-    }
-    const titleLinks = el.querySelectorAll(
+      'ytd-guide-entry-renderer a[href="/shorts"], ytd-mini-guide-entry-renderer a[href="/shorts"], ' +
       'ytd-guide-entry-renderer a[title="Shorts"], ytd-mini-guide-entry-renderer a[title="Shorts"]'
     );
-    for (const link of titleLinks) {
+    for (const link of shortsLinks) {
       hideElement(
         link.closest('ytd-guide-entry-renderer') ||
         link.closest('ytd-mini-guide-entry-renderer'),
@@ -1179,59 +1075,39 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
     }
   }
 
-  // --- Facebook Sponsored ---
+  // --- Facebook right-rail Sponsored ---
   if (settings.hideFacebookSponsored && isFacebook) {
-    scanFacebookArticles(el, isFacebookSponsored, 'sponsored');
-    scanNonArticleSponsored(el);
-    scanNonArticleAdLabel(el);
     scanRightRailSponsored(el);
   }
 
-  // --- Instagram Sponsored ---
-  if (settings.hideInstagramSponsored && isInstagram) {
-    scanInstagramArticles(el, hostname, ['Sponsored'], 'sponsored');
-  }
-
-  // --- Facebook Suggested ---
-  if (settings.hideFacebookSuggested && isFacebook) {
-    scanFacebookArticles(el, isFacebookSuggested, 'suggested');
-    scanNonArticleSuggested(el);
-  }
-
-  // --- Instagram Suggested ---
-  if (settings.hideInstagramSuggested && isInstagram) {
-    scanInstagramArticles(el, hostname, ['Suggested for you', 'Suggested Posts', 'Suggested'], 'suggested');
-  }
-
-  // --- Facebook Strangers ---
-  if (settings.hideFacebookStrangers && isFacebook) {
-    scanFacebookArticles(el, isFacebookStranger, 'strangers');
-    scanNonArticleStrangers(el);
-  }
-
-  // --- Instagram Strangers ---
-  if (settings.hideInstagramStrangers && isInstagram) {
-    for (const article of el.querySelectorAll('article')) {
-      if (isInstagramStranger(article)) hideElement(article, 'strangers');
-    }
-    if (el.tagName === 'ARTICLE' && isInstagramStranger(el)) {
-      hideElement(el, 'strangers');
-    }
+  // --- Instagram Sponsored / Suggested / Strangers ---
+  if (isInstagram) {
+    const articles: Element[] = el.tagName === 'ARTICLE' ? [el] : Array.from(el.querySelectorAll('article'));
     const parentArticle = el.closest('article');
-    if (parentArticle && isInstagramStranger(parentArticle)) {
-      hideElement(parentArticle, 'strangers');
+    if (parentArticle && !articles.includes(parentArticle)) articles.push(parentArticle);
+    for (const article of articles) {
+      if (settings.hideInstagramSponsored && elementContainsMarker(article, ['Sponsored'])) {
+        hideElement(article, 'sponsored');
+        continue;
+      }
+      if (settings.hideInstagramSuggested &&
+          elementContainsMarker(article, ['Suggested for you', 'Suggested Posts', 'Suggested'])) {
+        hideElement(article, 'suggested');
+        continue;
+      }
+      if (settings.hideInstagramStrangers && isInstagramStranger(article)) {
+        hideElement(article, 'strangers');
+      }
     }
   }
 
   // --- Content filters (keyword first, AI review second) ---
   if (hasContentFilters(settings)) {
     if (isFacebook) {
-      // Collect candidates: [role="article"] elements + direct children of
-      // [role="feed"] (covers colored-background posts, link-share cards, and
-      // other post types that don't get an article wrapper).
+      // Article and [role="feed"] children candidates. Feed units without
+      // either are covered by processFacebookUnits.
       const seen = new Set<Element>();
       const candidates: Element[] = [];
-
       const addCandidate = (e: Element) => {
         if (!seen.has(e)) { seen.add(e); candidates.push(e); }
       };
@@ -1244,7 +1120,6 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
       const parentArticle = el.closest('[role="article"]');
       if (parentArticle) addCandidate(parentArticle);
 
-      // Feed children (any feed in or containing el)
       for (const feed of el.querySelectorAll('[role="feed"]')) {
         for (const child of feed.children) addCandidate(child);
       }
@@ -1257,8 +1132,7 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
       }
 
       for (const candidate of candidates) {
-        const text = stripInvisible(candidate.textContent || '');
-        applyContentFilters(candidate, text, settings);
+        applyContentFilters(candidate, stripInvisible(candidate.textContent || ''), settings);
       }
 
       // Fallback for feed-level posts without [role="article"] (colored-bg,
@@ -1267,8 +1141,7 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
       // be set yet; scan textContent directly before the periodic tick catches it.
       const elParent = el.parentElement;
       if (elParent && elParent.children.length >= 8) {
-        const text = stripInvisible(el.textContent || '');
-        applyContentFilters(el, text, settings);
+        applyContentFilters(el, stripInvisible(el.textContent || ''), settings);
       }
     }
 
@@ -1279,8 +1152,7 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
       const parentArticle = el.closest('article');
       if (parentArticle && !articles.includes(parentArticle)) articles.push(parentArticle);
       for (const article of articles) {
-        const text = stripInvisible(article.textContent || '');
-        applyContentFilters(article, text, settings);
+        applyContentFilters(article, stripInvisible(article.textContent || ''), settings);
       }
     }
 
@@ -1290,211 +1162,297 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
       const parentItem = el.closest?.(ytSel);
       if (parentItem && !items.includes(parentItem)) items.push(parentItem);
       for (const item of items) {
-        const text = stripInvisible(item.textContent || '');
-        applyContentFilters(item, text, settings);
+        applyContentFilters(item, stripInvisible(item.textContent || ''), settings);
       }
     }
   }
+}
+
+function needsFacebookUnits(s: Settings): boolean {
+  return s.hideFacebookSponsored || s.hideFacebookSuggested || s.hideFacebookStrangers || hasContentFilters(s);
+}
+
+/**
+ * Run one batch of changed roots: the generic per-root scan, then the
+ * Facebook unit pipeline over every unit the batch touched.
+ */
+function processRoots(roots: Iterable<Element>, settings: Settings, hostname: string) {
+  const isFacebook = hostname.includes('facebook');
+  const fbUnits = isFacebook && needsFacebookUnits(settings);
+  const units = new Set<Element>();
+  for (const root of roots) {
+    if (!root.isConnected || root.closest(OWN_UI_SEL) || root.closest(HIDDEN_SEL)) continue;
+    scanElement(root, settings, hostname);
+    if (!fbUnits) continue;
+    const found = collectUnits(root, units);
+    if (!found && settings.hideFacebookSponsored && !root.closest(NON_FEED_REGION_SEL)) {
+      hideLegacyMarkers(root, true);
+    }
+  }
+  if (units.size > 0) processFacebookUnits(units, settings, false);
 }
 
 /**
  * Full-page scan for all blockable content.
  */
 function scanPage(settings: Settings) {
+  if (!document.body) return;
+  processRoots([document.body], settings, getHostname());
+}
+
+// ---------------------------------------------------------------------------
+// MutationObserver
+// ---------------------------------------------------------------------------
+
+const OBSERVED_ATTRIBUTES = ['aria-label', 'aria-labelledby', 'style', 'attributionsrc', 'href'];
+
+// Text-only mutations are constant on Facebook (timestamps, video timers,
+// counters). Only text that could be a label is worth a re-score.
+function isMarkerText(text: string | null): boolean {
+  if (!text || text.length > 40) return false;
+  const t = normalizeLabel(text);
+  if (!t) return false;
+  return isAdLabel(t, true) || SUGGESTED_MARKERS.includes(t) || t === 'follow' || t === 'join';
+}
+
+/**
+ * Elements that point at an id added in this batch: label links whose
+ * <use> references a newly added <symbol>, and aria-labelledby owners of a
+ * newly added label node. Covers labels that render after their post.
+ */
+function collectLateReferrers(added: Element, out: Set<Element>) {
+  const symbolIds: string[] = [];
+  if (added.tagName.toLowerCase() === 'symbol' && added.id) symbolIds.push(added.id);
+  if (added.firstElementChild) {
+    for (const s of added.querySelectorAll('symbol[id]')) symbolIds.push(s.id);
+  }
+  if (symbolIds.length > 0) {
+    for (const use of document.querySelectorAll('a[href^="?"] use, a[target="_blank"] use')) {
+      if (symbolIds.includes(symbolRefOf(use))) {
+        const link = use.closest('a');
+        if (link) out.add(link);
+      }
+    }
+  }
+
+  if (added.id && /^[\w:-]+$/.test(added.id) && isMarkerText(added.textContent)) {
+    for (const owner of document.querySelectorAll(`[aria-labelledby~="${added.id}"]`)) out.add(owner);
+  }
+}
+
+function onMutations(mutations: MutationRecord[]) {
+  const s = currentSettings;
+  if (!s) return;
   const hostname = getHostname();
-  scanElement(document.body, settings, hostname);
+  const isFacebook = hostname.includes('facebook');
+  const roots = new Set<Element>();
+
+  for (const m of mutations) {
+    if (m.type === 'childList') {
+      for (const node of m.addedNodes) {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          const el = node as Element;
+          roots.add(el);
+          if (isFacebook) collectLateReferrers(el, roots);
+        } else if (node.nodeType === Node.TEXT_NODE && isFacebook && isMarkerText(node.textContent)) {
+          if (node.parentElement) roots.add(node.parentElement);
+        }
+      }
+    } else if (m.type === 'attributes') {
+      const target = m.target as Element;
+      // Facebook animates inline styles on many elements; only the flex
+      // label row (a span) depends on style.
+      if (m.attributeName === 'style' && target.tagName !== 'SPAN') continue;
+      roots.add(target);
+    } else if (m.type === 'characterData') {
+      if (isMarkerText(m.target.textContent) && m.target.parentElement) roots.add(m.target.parentElement);
+    }
+  }
+  if (roots.size === 0) return;
+  processRoots(topLevelRoots(roots), s, hostname);
+}
+
+// Drop roots nested inside another root of the same batch; the outer scan
+// already covers them.
+function topLevelRoots(roots: Set<Element>): Element[] {
+  const out: Element[] = [];
+  for (const r of roots) {
+    if (!r.isConnected) continue;
+    let nested = false;
+    for (let p = r.parentElement; p; p = p.parentElement) {
+      if (roots.has(p)) { nested = true; break; }
+    }
+    if (!nested) out.push(r);
+  }
+  return out;
 }
 
 function startObserver(settings: Settings) {
   if (blockerObserver) return;
 
   const hostname = getHostname();
+  const isFacebook = hostname.includes('facebook');
 
-  blockerObserver = new MutationObserver((mutations) => {
-    if (!currentSettings) return;
+  blockerObserver = new MutationObserver(onMutations);
+  const options: MutationObserverInit = { childList: true, subtree: true };
+  if (isFacebook) {
+    options.attributes = true;
+    options.attributeFilter = OBSERVED_ATTRIBUTES;
+    options.characterData = true;
+  }
+  // documentElement exists at document_start; <body> may not yet.
+  blockerObserver.observe(document.documentElement, options);
 
-    for (const mutation of mutations) {
-      for (const node of mutation.addedNodes) {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          scanElement(node as Element, currentSettings, hostname);
-        }
-      }
-    }
-  });
+  if (document.body) {
+    scanPage(settings);
+  } else {
+    document.addEventListener('DOMContentLoaded', () => {
+      if (currentSettings && blockerObserver) scanPage(currentSettings);
+    }, { once: true });
+  }
 
-  blockerObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
-
-  // Initial full scan
-  scanPage(settings);
-
-  // Periodic re-scan to catch posts whose ad-related attributes
-  // (data-ad-rendering-role, inline styles for obfuscated text, etc.)
-  // are set after the initial childList mutation fires.
   startPeriodicScan(hostname);
 }
 
+// ---------------------------------------------------------------------------
+// Safety tick
+// ---------------------------------------------------------------------------
+
 /**
- * Re-scan unhidden articles every 2 seconds. Facebook sets critical
- * detection attributes (data-ad-rendering-role, style="display: flex")
- * in a later React reconciliation pass that the childList observer misses.
+ * Every TICK_MS: re-check Facebook units the observer scored below the
+ * threshold (late layout, late symbols). Every LEGACY_TICK_EVERY ticks: the
+ * Instagram/YouTube article scans, which need innerText. Every FULL_SWEEP_MS:
+ * a document-wide sweep for anything the observer missed.
  */
 function startPeriodicScan(hostname: string) {
   stopPeriodicScan();
 
-  const INTERVAL_MS = 2000;
   const isFacebook = hostname.includes('facebook');
   const isInstagram = hostname.includes('instagram');
   const isYouTube = hostname.includes('youtube');
-
   if (!isFacebook && !isInstagram && !isYouTube) return;
+
+  let tickCount = 0;
+  let lastSweep = Date.now();
 
   const tick = () => {
     // Reschedule first so the timer survives any error below.
-    periodicScanTimer = setTimeout(tick, INTERVAL_MS);
-
-    if (!currentSettings) return;
-
-    const notHidden = `:not(.${HIDDEN_CLASS}):not([data-sl-hidden])`;
+    periodicScanTimer = setTimeout(tick, TICK_MS);
+    const s = currentSettings;
+    if (!s || !document.body) return;
+    tickCount++;
 
     if (isFacebook) {
-      if (currentSettings.hideFacebookReels) {
-        const reelsNavBtns = document.querySelectorAll(
-          'a[aria-label="Reels"][href*="/reel/"], a[href="/reel/"], a[href^="/reel/?"], a[href="/reel"]'
-        );
-        for (const btn of reelsNavBtns) {
-          if (!btn.closest('[role="article"]')) {
-            hideElement(btn.parentElement || btn, 'reels');
-          }
-        }
-        hideFacebookReelsNavByText(document.body);
+      if (recheckUnits.size > 0 && needsFacebookUnits(s)) {
+        const units = recheckUnits;
+        recheckUnits = new Set();
+        processFacebookUnits(units, s, true);
       }
-
-      if (currentSettings.hideFacebookSponsored) {
-        scanNonArticleSponsored(document.body);
-        scanNonArticleAdLabel(document.body);
-        scanRightRailSponsored(document.body);
-        const sponsoredEls = findSponsoredIndicators();
-        for (const el of sponsoredEls) {
-          if (el.closest(HIDDEN_SEL)) continue;
-          const container = findAdFeedUnit(el);
-          if (container && !container.hasAttribute('data-sl-hidden')) {
-            hideElement(container, 'sponsored');
-          }
-        }
+      if (Date.now() - lastSweep >= FULL_SWEEP_MS) {
+        lastSweep = Date.now();
+        sweepFacebook(s);
       }
-
-      if (currentSettings.hideFacebookStrangers) {
-        scanNonArticleStrangers(document.body);
-      }
-
-      if (currentSettings.hideFacebookSuggested) {
-        scanNonArticleSuggested(document.body);
-      }
-
-      const articles = document.querySelectorAll(`[role="article"]${notHidden}`);
-      for (const article of articles) {
-        if (currentSettings.hideFacebookSponsored && isFacebookSponsored(article)) {
-          hideElement(article, 'sponsored');
-          continue;
-        }
-        if (currentSettings.hideFacebookSuggested && isFacebookSuggested(article)) {
-          hideElement(article, 'suggested');
-          continue;
-        }
-        if (currentSettings.hideFacebookStrangers && isFacebookStranger(article)) {
-          hideElement(article, 'strangers');
-          continue;
-        }
-        if (hasContentFilters(currentSettings)) {
-          const raw = stripInvisible(article.textContent || '');
-          if (applyContentFilters(article, raw, currentSettings)) continue;
-        }
-      }
-
-      // Scan story_message elements for keyword/AI matches (non-article post types:
-      // colored-bg posts, link-share cards, group posts, etc.)
-      if (hasContentFilters(currentSettings)) {
-        const keywordActive =
-          currentSettings.hideByKeyword && currentSettings.blockedKeywords.length > 0;
-        const allSM = document.querySelectorAll('[data-ad-rendering-role="story_message"]');
-        for (const sm of allSM) {
-          if (sm.closest(HIDDEN_SEL)) continue;
-          if (sm.closest('[role="article"]')) continue; // already handled by article loop
-
-          // Walk up to find the post-level container.
-          // Stop when parent has 8+ children (feed level) or at explicit signals.
-          let container: Element | null = null;
-          let cur: Element | null = sm;
-          while (cur && cur !== document.body) {
-            const p: Element | null = cur.parentElement;
-            if (!p) break;
-            if (p.getAttribute('role') === 'feed') { container = cur; break; }
-            if (cur.hasAttribute('data-pagelet')) { container = cur; break; }
-            if (p.children.length >= 8) { container = cur; break; }
-            cur = p;
-          }
-          if (!container) {
-            let up: Element | null = sm;
-            for (let i = 0; i < 15 && up && up !== document.body; i++) {
-              up = up.parentElement;
-            }
-            container = up;
-          }
-          if (!container) continue;
-
-          const raw = stripInvisible(sm.textContent || '');
-          if (keywordActive) {
-            const kw = matchedKeyword(raw, currentSettings.blockedKeywords);
-            if (kw) {
-              if (hideElement(container, 'other')) bufferKeywordHit(kw);
-              continue;
-            }
-          }
-          if (isAiQualityActive(currentSettings)) {
-            void requestAiQualityReview(container, raw, currentSettings);
-          }
-        }
-      }
+      mountDebugCopyBars(s);
     }
 
-    if (isInstagram) {
-      const articles = document.querySelectorAll(`article${notHidden}`);
-      for (const article of articles) {
-        if (currentSettings.hideInstagramSponsored && elementContainsMarker(article, ['Sponsored'])) {
-          hideElement(article, 'sponsored');
-          continue;
+    if (tickCount % LEGACY_TICK_EVERY === 0) {
+      if (isInstagram) tickInstagram(s);
+      if (isYouTube && hasContentFilters(s)) {
+        const ytSel = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer';
+        for (const item of document.querySelectorAll(`${ytSel}:not(.${HIDDEN_CLASS})`)) {
+          applyContentFilters(item, stripInvisible(item.textContent || ''), s);
         }
-        if (currentSettings.hideInstagramSuggested && elementContainsMarker(article, ['Suggested for you', 'Suggested Posts', 'Suggested'])) {
-          hideElement(article, 'suggested');
-          continue;
-        }
-        if (currentSettings.hideInstagramStrangers && isInstagramStranger(article)) {
-          hideElement(article, 'strangers');
-          continue;
-        }
-        if (hasContentFilters(currentSettings)) {
-          const raw = stripInvisible(article.textContent || '');
-          if (applyContentFilters(article, raw, currentSettings)) continue;
-        }
-      }
-    }
-
-    if (isYouTube && currentSettings && hasContentFilters(currentSettings)) {
-      const ytSel = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer';
-      const notHiddenSel = `:not(.${HIDDEN_CLASS})`;
-      for (const item of document.querySelectorAll(`${ytSel}${notHiddenSel}`)) {
-        const text = stripInvisible(item.textContent || '');
-        applyContentFilters(item, text, currentSettings);
       }
     }
 
     flushKeywordHits();
   };
 
-  periodicScanTimer = setTimeout(tick, INTERVAL_MS);
+  periodicScanTimer = setTimeout(tick, TICK_MS);
+}
+
+function sweepFacebook(s: Settings) {
+  const body = document.body;
+
+  if (s.hideFacebookReels) {
+    for (const btn of document.querySelectorAll(FB_REELS_NAV_SEL)) {
+      if (!btn.closest('[role="article"]')) hideElement(btn.parentElement || btn, 'reels');
+    }
+    hideFacebookReelsNavByText(body);
+  }
+
+  if (s.hideFacebookSponsored) {
+    scanRightRailSponsored(body);
+  }
+
+  if (needsFacebookUnits(s)) {
+    const units = new Set<Element>();
+    collectUnits(body, units);
+    processFacebookUnits(units, s, true);
+  }
+
+  if (s.hideFacebookSponsored) hideLegacyMarkers(body, true);
+
+  if (!hasContentFilters(s)) return;
+  const notHidden = `:not(.${HIDDEN_CLASS}):not([data-sl-hidden])`;
+  for (const article of document.querySelectorAll(`[role="article"]${notHidden}`)) {
+    applyContentFilters(article, stripInvisible(article.textContent || ''), s);
+  }
+
+  // Non-article post types (colored-bg posts, link-share cards, group posts)
+  // that no unit anchor reached.
+  const keywordActive = s.hideByKeyword && s.blockedKeywords.length > 0;
+  for (const sm of document.querySelectorAll('[data-ad-rendering-role="story_message"]')) {
+    if (sm.closest(HIDDEN_SEL) || sm.closest('[role="article"]')) continue;
+    const container = findFeedUnit(sm, knownUnits) || storyMessageContainer(sm);
+    if (!container) continue;
+    const raw = stripInvisible(sm.textContent || '');
+    if (keywordActive) {
+      const kw = matchedKeyword(raw, s.blockedKeywords);
+      if (kw) {
+        if (hideElement(container, 'other')) bufferKeywordHit(kw);
+        continue;
+      }
+    }
+    if (isAiQualityActive(s)) void requestAiQualityReview(container, raw, s);
+  }
+}
+
+// Walk up from a story_message to its post-level container. Stops when the
+// parent has 8+ children (feed level) or at explicit signals.
+function storyMessageContainer(sm: Element): Element | null {
+  let cur: Element | null = sm;
+  while (cur && cur !== document.body) {
+    const p: Element | null = cur.parentElement;
+    if (!p) break;
+    if (p.getAttribute('role') === 'feed') return cur;
+    if (cur.hasAttribute('data-pagelet')) return cur;
+    if (p.children.length >= 8) return cur;
+    cur = p;
+  }
+  return null;
+}
+
+function tickInstagram(s: Settings) {
+  const notHidden = `:not(.${HIDDEN_CLASS}):not([data-sl-hidden])`;
+  for (const article of document.querySelectorAll(`article${notHidden}`)) {
+    if (s.hideInstagramSponsored && elementContainsMarker(article, ['Sponsored'], true)) {
+      hideElement(article, 'sponsored');
+      continue;
+    }
+    if (s.hideInstagramSuggested &&
+        elementContainsMarker(article, ['Suggested for you', 'Suggested Posts', 'Suggested'], true)) {
+      hideElement(article, 'suggested');
+      continue;
+    }
+    if (s.hideInstagramStrangers && isInstagramStranger(article)) {
+      hideElement(article, 'strangers');
+      continue;
+    }
+    if (hasContentFilters(s)) {
+      applyContentFilters(article, stripInvisible(article.textContent || ''), s);
+    }
+  }
 }
 
 function stopPeriodicScan() {
@@ -1544,13 +1502,151 @@ export function getBlockedCounts(): BlockedCounts {
 }
 
 // ---------------------------------------------------------------------------
+// Copy sample (health monitor support)
+// ---------------------------------------------------------------------------
+
+const SAMPLE_MAX_CHARS = 60_000;
+
+function sanitizeUrl(value: string): string {
+  if (/^https?:\/\/[^/]*(fbcdn\.net|scontent)/.test(value)) return 'https://scontent.example/img';
+  return value
+    .replace(/(__cft__\[\d+\]=)[^&#]*/g, '$1X')
+    .replace(/(__tn__=)[^&#]*/g, '$1X')
+    .replace(/([?&](?:h|s|fbclid|eid|_nc_[a-z]+)=)[^&#]*/g, '$1X');
+}
+
+function sanitizeClone(root: Element): Element {
+  const clone = root.cloneNode(true) as Element;
+  for (const bar of clone.querySelectorAll(`[${COPY_BAR_ATTR}]`)) bar.remove();
+  clone.removeAttribute(COPY_HOST_ATTR);
+  const all = [clone, ...clone.querySelectorAll('*')];
+  for (const el of all) {
+    el.removeAttribute('class');
+    for (const attr of Array.from(el.attributes)) {
+      if (/^(href|src|srcset|xlink:href)$/.test(attr.name)) {
+        el.setAttribute(attr.name, sanitizeUrl(attr.value));
+      }
+    }
+  }
+  return clone;
+}
+
+function sampleHeader(unit: Element): Element {
+  const pn = unit.querySelector(POST_ANCHOR_SEL);
+  if (!pn) return unit;
+  let cur: Element = pn;
+  for (let i = 0; i < 12 && cur.parentElement && cur !== unit; i++) {
+    if (cur.querySelector('[aria-haspopup="menu"]')) break;
+    cur = cur.parentElement;
+  }
+  return cur.parentElement && cur !== unit ? cur.parentElement : cur;
+}
+
+function describeChain(el: Element): string[] {
+  const chain: string[] = [];
+  let cur: Element | null = el;
+  for (let i = 0; cur && cur !== document.body && i < 12; i++) {
+    chain.push(
+      `${cur.tagName.toLowerCase()} role=${cur.getAttribute('role')} pagelet=${cur.getAttribute('data-pagelet')} ` +
+      `posinset=${cur.getAttribute('aria-posinset')} kids=${cur.children.length} ` +
+      `profileNames=${cur.querySelectorAll(POST_ANCHOR_SEL).length}`
+    );
+    cur = cur.parentElement;
+  }
+  return chain;
+}
+
+/**
+ * A sanitized post header for building a new fixture when detection drifts:
+ * class lists, tracking tokens and image URLs are stripped; referenced SVG
+ * symbols and the ancestor chain are appended because the detectors use them.
+ */
+export function getBlockerSample(): string | null {
+  const pick = (refs: WeakRef<Element>[]) =>
+    refs.map(r => r.deref()).find(el => el && el.isConnected && !el.closest(HIDDEN_SEL));
+  let unit = pick(weakUnits) || pick(firstUnits);
+  if (!unit) {
+    const pn = document.querySelector(POST_ANCHOR_SEL);
+    unit = pn ? findFeedUnit(pn, knownUnits) || pn.parentElement || undefined : undefined;
+  }
+  if (!unit) return null;
+  return buildSample(unit, sampleHeader(unit), SAMPLE_MAX_CHARS);
+}
+
+function buildSample(unit: Element, part: Element, maxChars: number, note?: string): string {
+  const parts: string[] = [
+    `<!-- ScrollLearn blocker sample ${new Date().toISOString()} ${location.hostname}${location.pathname} -->`,
+    ...(note ? [`<!-- note: ${note} -->`] : []),
+    `<!-- health: ${JSON.stringify(getBlockerHealth())} -->`,
+    `<!-- score: ${JSON.stringify(scoreFeedUnit(unit, { layout: true }))} -->`,
+    `<!-- chain:\n${describeChain(unit).join('\n')}\n-->`,
+    sanitizeClone(part).outerHTML,
+  ];
+  // Every <use>, not just label links: a moved label is what this sample is for.
+  const refIds = new Set(referencedSymbolIds(part));
+  for (const use of part.querySelectorAll('use')) {
+    const id = symbolRefOf(use);
+    if (id && refIds.size < 20) refIds.add(id);
+  }
+  for (const id of refIds) {
+    const symbol = document.getElementById(id);
+    if (symbol) {
+      parts.push(`<!-- symbol #${id} (parent ${symbol.parentElement?.tagName.toLowerCase()}) -->`, sanitizeClone(symbol).outerHTML);
+    } else {
+      parts.push(`<!-- symbol #${id} not in DOM -->`);
+    }
+  }
+  const out = parts.join('\n');
+  return out.length > maxChars ? out.slice(0, maxChars) : out;
+}
+
+// ---------------------------------------------------------------------------
+// Debug copy bars
+// ---------------------------------------------------------------------------
+
+const POST_SAMPLE_MAX_CHARS = 300_000;
+
+// When no sibling post marks the boundary, fall back to the block around the
+// post header so a missed ad can still be copied. The bar says so.
+function fallbackCopyHost(pn: Element): Element | null {
+  let cur: Element = pn;
+  for (let i = 0; i < 12 && cur.parentElement && cur.parentElement !== document.body; i++) {
+    if (cur.querySelector('[aria-haspopup="menu"]')) break;
+    cur = cur.parentElement;
+  }
+  return cur.parentElement && cur.parentElement !== document.body ? cur.parentElement : cur;
+}
+
+/**
+ * Put a "Copy post" bar on every visible post. Visible posts are by
+ * definition the ones the blocker did not classify, so the user picks the
+ * missed ads; the bar shows the score to explain why each stayed visible.
+ */
+function mountDebugCopyBars(s: Settings) {
+  if (!s.blockerDebugCopyButtons || !document.body) return;
+  const ctx: ScoreContext = { networkActors: activeNetworkActors(s), layout: true };
+  for (const pn of document.querySelectorAll(POST_ANCHOR_SEL)) {
+    if (pn.closest(`${HIDDEN_SEL}, [${COPY_HOST_ATTR}], ${NON_FEED_REGION_SEL}, ${OWN_UI_SEL}`)) continue;
+    const unit = findFeedUnit(pn, knownUnits);
+    const host = unit || fallbackCopyHost(pn);
+    if (!host || host === document.body || host.closest(HIDDEN_SEL) || host.hasAttribute(COPY_HOST_ATTR)) continue;
+    const score = scoreFeedUnit(host, ctx);
+    const signals = score.signals.length > 0 ? `: ${score.signals.join(', ')}` : '';
+    const label = `${unit ? '' : 'post boundary not found, '}ad score ${score.score}/${AD_SIGNAL_CONFIG.threshold}${signals}`;
+    ensureCopyBar(host, label, () => buildSample(host, host, POST_SAMPLE_MAX_CHARS, label));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
 function unhideAll() {
+  removeCopyBars();
   for (const el of document.querySelectorAll(`[data-sl-hidden],.${HIDDEN_CLASS}`)) {
     (el as HTMLElement).style.removeProperty('display');
     el.removeAttribute('data-sl-hidden');
+    el.removeAttribute('data-sl-ad-signals');
     el.classList.remove(HIDDEN_CLASS);
   }
   // Reset AI review tracking so the next scan re-evaluates every post with the
@@ -1558,6 +1654,7 @@ function unhideAll() {
   // we reassign the binding to a fresh instance.
   aiReviewInFlight = new WeakSet<Element>();
   aiReviewResolved = new WeakSet<Element>();
+  recheckUnits = new Set();
 }
 
 export function startBlocker(settings: Settings) {
@@ -1573,7 +1670,9 @@ export function startBlocker(settings: Settings) {
   }
   const hostname = getHostname();
   injectOrUpdateStyle(buildCSS(settings, hostname));
+  syncTap(settings);
   startObserver(settings);
+  postToTap({ type: 'tap-hello' });
 }
 
 export function updateBlocker(settings: Settings) {
@@ -1589,6 +1688,7 @@ export function updateBlocker(settings: Settings) {
 
   const hostname = getHostname();
   injectOrUpdateStyle(buildCSS(settings, hostname));
+  syncTap(settings);
 
   if (!blockerObserver) {
     startObserver(settings);
@@ -1600,6 +1700,7 @@ export function updateBlocker(settings: Settings) {
 
   // Re-scan the page with updated settings
   scanPage(settings);
+  if (hostname.includes('facebook')) mountDebugCopyBars(settings);
 }
 
 export function stopBlocker() {
@@ -1614,10 +1715,13 @@ export function stopBlocker() {
 // SPA URL change watcher
 // ---------------------------------------------------------------------------
 // Facebook, Instagram, and YouTube swap content via history.pushState rather
-// than full navigations, so we patch pushState/replaceState (and listen for
-// popstate) to re-evaluate the blocker when the path changes. Without this
-// the blocker keeps observing on facebook.com/messages even though the user
-// added /messages to their ignore list before navigating there.
+// than full navigations. The page calls pushState in its own world, which the
+// isolated content-script world cannot patch, so the URL is polled; the
+// Navigation API event makes the common case instant. Without this the
+// blocker keeps filtering after an in-app jump to an ignored page such as
+// facebook.com/search or facebook.com/messages.
+
+const URL_POLL_MS = 1000;
 
 let urlWatcherInstalled = false;
 let lastWatchedHref: string | null = null;
@@ -1636,10 +1740,14 @@ function reEvaluateForUrlChange() {
   }
 
   // Coming back to a non-ignored URL: re-inject CSS + observer if we tore down.
+  // The tap config is re-sent too, because a tab that first loaded on an
+  // ignored page never ran the tap handshake in startBlocker.
   if (!blockerObserver) {
     const hostname = getHostname();
     injectOrUpdateStyle(buildCSS(currentSettings, hostname));
+    syncTap(currentSettings);
     startObserver(currentSettings);
+    postToTap({ type: 'tap-hello' });
   }
 }
 
@@ -1648,28 +1756,9 @@ function installUrlChangeWatcher() {
   if (urlWatcherInstalled) return;
   urlWatcherInstalled = true;
 
-  const fire = () => {
-    // Defer one tick so location.href reflects the new value when called from
-    // the patched history methods below.
-    setTimeout(reEvaluateForUrlChange, 0);
-  };
-
-  try {
-    const origPush = history.pushState;
-    const origReplace = history.replaceState;
-    history.pushState = function (...args: Parameters<typeof origPush>) {
-      const r = origPush.apply(this, args);
-      fire();
-      return r;
-    };
-    history.replaceState = function (...args: Parameters<typeof origReplace>) {
-      const r = origReplace.apply(this, args);
-      fire();
-      return r;
-    };
-  } catch {
-    // CSP / proxied history -- fall back to popstate + interval below.
-  }
-  window.addEventListener('popstate', fire);
-  window.addEventListener('hashchange', fire);
+  const nav = (window as Window & { navigation?: EventTarget }).navigation;
+  nav?.addEventListener('currententrychange', reEvaluateForUrlChange);
+  window.addEventListener('popstate', reEvaluateForUrlChange);
+  window.addEventListener('hashchange', reEvaluateForUrlChange);
+  window.setInterval(reEvaluateForUrlChange, URL_POLL_MS);
 }

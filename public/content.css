@@ -716,6 +716,234 @@
   max-width: 540px;
 }
 
+/* Quiz inside the feed pause panel (feedPause.ts). The container resets with
+ * `all: initial`, so it is inline until display is set. The bottom/right
+ * padding keeps the card's offset stack-shadow inside the scrolling panel. */
+.scrolllearn-quiz-container.scrolllearn-quiz-embedded {
+  display: block;
+  width: 100%;
+
+  /* Facebook palette, so the quiz reads as part of the pause panel. */
+  --ss-paper:     #F0F2F5;
+  --ss-paper-2:   #E4E6EB;
+  --ss-card:      #FFFFFF;
+  --ss-ink:       #050505;
+  --ss-ink-2:     #1C1E21;
+  --ss-ink-3:     #65676B;
+  --ss-ink-4:     #8A8D91;
+  --ss-rule:      #E4E6EB;
+  --ss-rule-2:    #CED0D4;
+  --ss-clay:      #1877F2;
+  --ss-clay-deep: #166FE5;
+  --ss-clay-tint: #CCE0FD;
+  --ss-clay-wash: #E7F3FF;
+  --ss-font-sans: "Segoe UI Historic", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+  --ss-font-serif: var(--ss-font-sans);
+  --ss-font-mono: var(--ss-font-sans);
+  font-family: var(--ss-font-sans);
+}
+
+html.__fb-dark-mode .scrolllearn-quiz-container.scrolllearn-quiz-embedded {
+  --ss-paper:     #18191A;
+  --ss-paper-2:   #3A3B3C;
+  --ss-card:      #242526;
+  --ss-ink:       #E4E6EB;
+  --ss-ink-2:     #E4E6EB;
+  --ss-ink-3:     #B0B3B8;
+  --ss-ink-4:     #8A8D91;
+  --ss-rule:      #3E4042;
+  --ss-rule-2:    #4E4F50;
+  --ss-clay:      #2D88FF;
+  --ss-clay-deep: #1877F2;
+  --ss-clay-tint: rgba(45, 136, 255, 0.35);
+  --ss-clay-wash: rgba(45, 136, 255, 0.15);
+}
+
+/* The panel is already the card: drop the editorial stack-shadow frame. */
+.scrolllearn-quiz-embedded .scrolllearn-quiz {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--ss-rule);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 18px 0 0;
+  margin: 0;
+  max-width: none;
+}
+
+.scrolllearn-quiz-embedded .scrolllearn-quiz-btn,
+.scrolllearn-quiz-embedded .scrolllearn-quiz-toolbar-btn {
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.scrolllearn-quiz-embedded .scrolllearn-quiz-btn-primary,
+.scrolllearn-quiz-embedded .scrolllearn-quiz-btn-primary:hover {
+  color: #FFFFFF;
+}
+
+.scrolllearn-quiz-embedded .scrolllearn-quiz-deck,
+.scrolllearn-quiz-embedded .scrolllearn-quiz-brand {
+  letter-spacing: 0.02em;
+}
+
+/* Quiz feed posts (feed pause "Quiz feed" style, src/content/quizFeed.ts),
+ * laid out like a Facebook post: header + "..." menu, background text post,
+ * action bar, comments, comment box. The post card frame and avatar base are
+ * styled inline by feedPause.ts. */
+#sl-quiz-feed [hidden] { display: none !important; }
+#sl-quiz-feed button, #sl-quiz-feed input { font: inherit; color: inherit; }
+#sl-quiz-feed svg { display: block; }
+
+/* Header */
+#sl-quiz-feed .sl-qf-card { padding-bottom: 8px; }
+#sl-quiz-feed .sl-qf-who { flex: 1; min-width: 0; }
+#sl-quiz-feed .sl-qf-name { display: flex; align-items: center; gap: 4px; }
+#sl-quiz-feed .sl-qf-verified svg { width: 14px; height: 14px; }
+#sl-quiz-feed .sl-qf-meta { display: flex; align-items: center; gap: 2px; }
+#sl-quiz-feed .sl-qf-globe svg { width: 12px; height: 12px; margin-left: 2px; }
+#sl-quiz-feed .sl-qf-menu-wrap { position: relative; align-self: flex-start; }
+#sl-quiz-feed .sl-qf-menu-btn {
+  width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: transparent; color: #65676B; cursor: pointer;
+}
+#sl-quiz-feed .sl-qf-menu-btn svg { width: 20px; height: 20px; }
+#sl-quiz-feed .sl-qf-menu-btn:hover { background: #F2F2F2; }
+#sl-quiz-feed .sl-qf-menu {
+  position: absolute; right: 0; top: 38px; z-index: 2; min-width: 180px; padding: 6px;
+  background: #FFFFFF; border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.2), 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+#sl-quiz-feed .sl-qf-menu-item {
+  display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px;
+  background: transparent; text-align: left; font-size: 15px; font-weight: 500; cursor: pointer;
+}
+#sl-quiz-feed .sl-qf-menu-item:hover { background: #F2F2F2; }
+
+/* Question as a Facebook background text post (edge to edge). */
+#sl-quiz-feed .sl-qf-bgpost {
+  margin: 0 -16px; min-height: 240px; padding: 40px 28px;
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  text-align: center; font-size: 24px; line-height: 1.35; font-weight: 700;
+  white-space: pre-wrap; word-break: break-word;
+}
+#sl-quiz-feed .sl-qf-question {
+  margin: 0 0 12px; font-size: 15px; line-height: 1.45; white-space: pre-wrap;
+}
+#sl-quiz-feed .sl-qf-audio { display: block; width: 100%; margin: 12px 0 0; }
+
+/* MCQ as a poll */
+#sl-quiz-feed .sl-qf-options { display: grid; gap: 8px; margin-top: 12px; }
+#sl-quiz-feed .sl-qf-option {
+  display: block; width: 100%; box-sizing: border-box; text-align: left;
+  padding: 10px 14px; border: 1px solid #CED0D4; border-radius: 6px;
+  background: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+#sl-quiz-feed .sl-qf-option:hover:not(:disabled) { background: #F2F2F2; }
+#sl-quiz-feed .sl-qf-option.selected { border-color: #1877F2; background: #E7F3FF; }
+#sl-quiz-feed .sl-qf-option.correct { border-color: #31A24C; background: #E6F4EA; }
+#sl-quiz-feed .sl-qf-option.incorrect { border-color: #E41E3F; background: #FDE7EA; }
+#sl-quiz-feed .sl-qf-option:disabled { cursor: default; }
+#sl-quiz-feed .sl-qf-vote {
+  margin-top: 8px; padding: 7px 16px; border: 0; border-radius: 6px; cursor: pointer;
+  background: #1877F2; color: #FFFFFF; font-size: 15px; font-weight: 600;
+}
+
+/* Action bar (like / comment / share row) with the result as reactions. */
+#sl-quiz-feed .sl-qf-actions-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 40px; margin-top: 8px; border-bottom: 1px solid #CED0D4;
+}
+#sl-quiz-feed .sl-qf-actions-left { display: flex; gap: 4px; }
+#sl-quiz-feed .sl-qf-action {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+  border: 0; border-radius: 4px; background: transparent; cursor: pointer;
+  color: #65676B; font-size: 15px; font-weight: 600;
+}
+#sl-quiz-feed .sl-qf-action svg { width: 20px; height: 20px; }
+#sl-quiz-feed .sl-qf-action:hover { background: #F2F2F2; }
+#sl-quiz-feed .sl-qf-result { display: flex; align-items: center; gap: 6px; font-size: 15px; color: #65676B; }
+#sl-quiz-feed .sl-qf-result svg { width: 18px; height: 18px; }
+
+/* Comments */
+#sl-quiz-feed .sl-qf-comments { display: grid; gap: 8px; margin-top: 10px; }
+#sl-quiz-feed .sl-qf-comment { display: flex; align-items: flex-start; gap: 6px; }
+#sl-quiz-feed .sl-qf-reply { margin-left: 40px; }
+#sl-quiz-feed .sl-qf-avatar.sl-qf-avatar-sm { width: 32px; height: 32px; }
+#sl-quiz-feed .sl-qf-avatar.sl-qf-avatar-sm svg { width: 18px; height: 18px; }
+#sl-quiz-feed .sl-qf-bubble {
+  max-width: calc(100% - 40px); padding: 8px 12px; border-radius: 18px;
+  background: #F0F2F5; font-size: 15px; line-height: 1.4; word-break: break-word;
+}
+#sl-quiz-feed .sl-qf-bubble-name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+#sl-quiz-feed .sl-qf-author { font-size: 12px; font-weight: 500; color: #65676B; }
+#sl-quiz-feed .sl-qf-bubble-ok .sl-qf-bubble-text strong { color: #1E6B34; }
+#sl-quiz-feed .sl-qf-bubble-bad .sl-qf-bubble-text strong { color: #B3261E; }
+#sl-quiz-feed .sl-qf-diff { margin-top: 4px; }
+#sl-quiz-feed .sl-qf-reply-hint { margin-top: 4px; font-size: 13px; color: #65676B; }
+#sl-quiz-feed .sl-qf-extra { margin-top: 6px; font-size: 14px; }
+
+/* Comment box */
+#sl-quiz-feed .sl-qf-composer { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+#sl-quiz-feed .sl-qf-me {
+  flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: #E4E6EB; color: #BCC0C4;
+}
+#sl-quiz-feed .sl-qf-me svg { width: 28px; height: 28px; }
+#sl-quiz-feed .sl-qf-composer-field {
+  flex: 1; display: flex; align-items: center; padding: 0 4px 0 12px;
+  border-radius: 18px; background: #F0F2F5;
+}
+#sl-quiz-feed .sl-qf-composer-field:focus-within { box-shadow: 0 0 0 2px #1877F2; }
+#sl-quiz-feed .sl-qf-composer-input {
+  flex: 1; min-width: 0; padding: 9px 0; border: 0; background: transparent;
+  font-size: 15px; outline: none;
+}
+#sl-quiz-feed .sl-qf-send {
+  width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: transparent; color: #1877F2; cursor: pointer;
+}
+#sl-quiz-feed .sl-qf-send svg { width: 18px; height: 18px; }
+#sl-quiz-feed .sl-qf-send:disabled { color: #BCC0C4; cursor: default; }
+#sl-quiz-feed .sl-qf-hint { margin: 6px 0 0 38px; font-size: 13px; color: #65676B; }
+
+#sl-quiz-feed .sl-qf-shake { animation: sl-qf-shake 0.4s ease; }
+@keyframes sl-qf-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-menu-btn,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-action,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-result,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-author,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-reply-hint,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-hint { color: #B0B3B8; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-menu-btn:hover,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-action:hover,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-menu-item:hover { background: #3A3B3C; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-menu { background: #242526; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-actions-bar { border-bottom-color: #3E4042; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-bubble,
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-composer-field { background: #3A3B3C; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-me { background: #4E4F50; color: #8A8D91; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-bubble-ok .sl-qf-bubble-text strong { color: #45BD62; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-bubble-bad .sl-qf-bubble-text strong { color: #F3425F; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-option { background: #242526; border-color: #4E4F50; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-option:hover:not(:disabled) { background: #3A3B3C; }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-option.selected { border-color: #2D88FF; background: rgba(45, 136, 255, 0.15); }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-option.correct { border-color: #45BD62; background: rgba(69, 189, 98, 0.15); }
+html.__fb-dark-mode #sl-quiz-feed .sl-qf-option.incorrect { border-color: #F3425F; background: rgba(243, 66, 95, 0.15); }
+
+.scrolllearn-quiz-panel-empty {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  opacity: 0.7;
+}
+
 /* ----------------------------------------------------------------
  * Multi-select checkbox
  * ---------------------------------------------------------------- */

@@ -3,6 +3,7 @@ import type {
   Response,
   Card,
   Deck,
+  FeedBudgetState,
   Note,
   NewNote,
   Notebook,
@@ -23,6 +24,8 @@ import { detectVietnamese, isSingleWord, translate, translateWithDictionary } fr
 import { wordFamilyFor } from '../common/wordFamily';
 import { sm2Update, sortCardsForReview } from './scheduler';
 import { handleAiQualityReview } from './aiQualityReview';
+import { ensureFbNetworkTap } from './fbNetworkTap';
+import { getMessengerThemeCss } from './messengerThemes';
 import {
   ALARM_CHECK_UPDATE,
   checkForUpdate,
@@ -138,6 +141,8 @@ function initialize() {
 
   // Run an update check on startup so the badge shows up promptly
   checkForUpdate().catch(err => console.error('[ScrollLearn] Initial update check failed:', err));
+
+  void ensureFbNetworkTap();
 
   console.log('[ScrollLearn] Background service worker initialized');
 }
@@ -330,6 +335,12 @@ async function handleMessageAsync(message: Message): Promise<Response<unknown>> 
     
     case 'pause_site':
       return handlePauseSite(message.domain, message.minutes);
+
+    case 'feed_budget_add_usage':
+      return handleFeedBudgetAddUsage(message.ms);
+
+    case 'get_feed_budget':
+      return handleGetFeedBudget();
     
     case 'disable_site':
       return handleDisableSite(message.domain);
@@ -343,8 +354,16 @@ async function handleMessageAsync(message: Message): Promise<Response<unknown>> 
     case 'open_pdf_viewer':
       return handleOpenPdfViewer(message.fileUrl);
 
+    case 'get_messenger_theme_css': {
+      const css = getMessengerThemeCss(message.theme);
+      return css === null ? { ok: false, error: 'Unknown Messenger theme' } : { ok: true, data: css };
+    }
+
     case 'get_next_study_card':
       return handleGetNextStudyCard(message.deckId, message.practiceMode);
+
+    case 'get_due_study_cards':
+      return handleGetDueStudyCards(message.deckId, message.limit);
 
     case 'save_note':
       return handleSaveNote(message.note);
@@ -569,20 +588,35 @@ async function selectNextDueCard(
       candidateCards = [];
     }
   }
-  if (candidateCards.length === 0) return null;
+  return orderAvailableCards(candidateCards).then(cards => cards[0] ?? null);
+}
+
+// Review order with snoozed cards removed and deckName filled in. Shared by
+// the single-card flows and the feed pause quiz feed.
+async function orderAvailableCards(candidateCards: Card[]): Promise<Card[]> {
+  if (candidateCards.length === 0) return [];
 
   const decks = await storage.getDecks();
   const deckMap = new Map(decks.map(d => [d.id, d.name]));
 
   const sorted = sortCardsForReview(candidateCards);
   const snoozedFlags = await Promise.all(sorted.map(card => storage.isCardSnoozed(card.id)));
-  const availableCards = sorted.filter((_, index) => !snoozedFlags[index]);
+  return sorted
+    .filter((_, index) => !snoozedFlags[index])
+    .map(card => ({ ...card, deckName: deckMap.get(card.deckId) || card.deckId }));
+}
 
-  if (availableCards.length === 0) return null;
-
-  const selectedCard = availableCards[0];
-  const deckName = deckMap.get(selectedCard.deckId) || selectedCard.deckId;
-  return { ...selectedCard, deckName };
+async function handleGetDueStudyCards(deckId?: string, limit = 50): Promise<Response<Card[]>> {
+  try {
+    const now = Date.now();
+    const candidates = deckId
+      ? (await storage.getCards(deckId)).filter(c => c.due <= now)
+      : await storage.getDueCards(100);
+    const cards = await orderAvailableCards(candidates);
+    return { ok: true, data: cards.slice(0, Math.max(1, limit)) };
+  } catch (error) {
+    return { ok: false, error: String(error) };
+  }
 }
 
 /**
@@ -955,6 +989,22 @@ async function handlePauseSite(domain: string, minutes: number): Promise<Respons
   try {
     await storage.pauseSite(domain, minutes);
     return { ok: true };
+  } catch (error) {
+    return { ok: false, error: String(error) };
+  }
+}
+
+async function handleFeedBudgetAddUsage(ms: number): Promise<Response<FeedBudgetState>> {
+  try {
+    return { ok: true, data: await storage.addFeedBudgetUsage(ms) };
+  } catch (error) {
+    return { ok: false, error: String(error) };
+  }
+}
+
+async function handleGetFeedBudget(): Promise<Response<FeedBudgetState>> {
+  try {
+    return { ok: true, data: await storage.getFeedBudget() };
   } catch (error) {
     return { ok: false, error: String(error) };
   }

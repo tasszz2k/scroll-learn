@@ -6,7 +6,7 @@
 // avatars.ts set (Zalo is vendored verbatim from fMess), so the attribute
 // names stay upstream's.
 
-import type { MessengerThemeId, Settings } from '@/common/types';
+import type { MessengerThemeId, Response, Settings } from '@/common/types';
 import { isMessengerMediaRoute, isMessengerRoute } from '@/common/messengerRoute';
 import focusCss from './focus.css?inline';
 import fmessBaseCss from './themes/fmessBase.css?inline';
@@ -29,9 +29,6 @@ const LIST_STYLE_ID = 'sl-msgr-list';
 type ThemeId = Exclude<MessengerThemeId, 'default'>;
 
 interface ThemeDef {
-  // Loaded on demand so theme CSS (Zalo is ~215 KB) stays out of the content
-  // bundle that every Facebook, YouTube and Instagram page loads.
-  load: () => Promise<{ default: string }>;
   palette: PaletteMode; // Facebook's own colours are pinned to this mode
   rail: boolean; // draws clickable buttons via --fmess-buttons
   // People's pictures are tagged (data-fmess-avatar) and swapped for an
@@ -45,7 +42,6 @@ interface ThemeDef {
 
 const THEMES: Record<ThemeId, ThemeDef> = {
   zalo: {
-    load: () => import('./themes/zalo.css?inline'),
     palette: 'light',
     rail: true,
     iconAvatars: false,
@@ -53,7 +49,6 @@ const THEMES: Record<ThemeId, ThemeDef> = {
     keyboard: false,
   },
   cli: {
-    load: () => import('./themes/cli.css?inline'),
     palette: 'dark',
     rail: false,
     iconAvatars: true,
@@ -75,13 +70,22 @@ const themeLoading = new Map<ThemeId, Promise<void>>();
 let appliedTheme: ThemeId | null = null;
 let paletteRefreshTimers: number[] = [];
 
+// The CSS (Zalo is ~215 KB) comes from the service worker on demand, so it
+// stays out of the content script that every Facebook, YouTube and Instagram
+// page loads (see src/background/messengerThemes.ts).
 function loadTheme(id: ThemeId): Promise<void> {
   let pending = themeLoading.get(id);
   if (!pending) {
-    pending = THEMES[id]
-      .load()
-      .then(mod => {
-        themeCss.set(id, mod.default);
+    // Started from a resolved promise so a synchronous throw (extension
+    // context invalidated) lands in the catch below.
+    pending = Promise.resolve()
+      .then(
+        () =>
+          chrome.runtime.sendMessage({ type: 'get_messenger_theme_css', theme: id }) as Promise<Response<string>>,
+      )
+      .then(response => {
+        if (!response?.ok || !response.data) throw new Error(response?.ok ? 'empty theme' : response?.error);
+        themeCss.set(id, response.data);
       })
       .catch(error => {
         themeLoading.delete(id);
