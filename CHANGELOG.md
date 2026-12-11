@@ -4,6 +4,13 @@ All notable changes to ScrollLearn will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.30.0](https://github.com/tasszz2k/scroll-learn/compare/v1.29.0...v1.30.0) (2026-12-11)
+
+
+### Features
+
+* **focus:** add browsing focus check-in with notifications and reports ([fc7a86f](https://github.com/tasszz2k/scroll-learn/commit/fc7a86fc3fbb1b40496f39506221e1ee1957c2c3))
+
 ## [1.29.0](https://github.com/tasszz2k/scroll-learn/compare/v1.28.0...v1.29.0) (2026-12-01)
 
 
