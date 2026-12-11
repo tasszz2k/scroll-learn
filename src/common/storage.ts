@@ -35,6 +35,22 @@ async function set<T>(key: string, value: T): Promise<void> {
   await chrome.storage.local.set({ [key]: value });
 }
 
+// Multi-key helpers for modules that keep one key per record (focus days).
+export async function getMany(keys: string[]): Promise<Record<string, unknown>> {
+  if (keys.length === 0) return {};
+  return chrome.storage.local.get(keys);
+}
+
+export async function setMany(values: Record<string, unknown>): Promise<void> {
+  if (Object.keys(values).length === 0) return;
+  await chrome.storage.local.set(values);
+}
+
+export async function removeKeys(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  await chrome.storage.local.remove(keys);
+}
+
 export async function getPdfAnnotationFontSize(): Promise<number> {
   const value = await get<number>(STORAGE_KEYS.PDF_ANNOTATION_FONT_SIZE, 16);
   return Number.isFinite(value) && value >= 1 ? value : 16;

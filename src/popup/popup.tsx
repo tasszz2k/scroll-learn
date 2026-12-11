@@ -5,6 +5,7 @@ import type { Card, Deck, FeedBudgetState, MessengerThemeId, Stats, Settings, Up
 import { isExtensionHost, isHostAllowed, parseRegexEntry } from '../common/allowlist';
 import { isMessengerRoute } from '../common/messengerRoute';
 import DeckDropdown from '../dashboard/components/DeckDropdown';
+import FocusToday from './FocusToday';
 import './popup.css';
 
 interface PopupState {
@@ -630,6 +631,13 @@ function Popup() {
           </div>
         </div>
       </div>
+
+      {state.settings && (
+        <FocusToday
+          settings={state.settings}
+          onSettings={next => setState(prev => ({ ...prev, settings: next }))}
+        />
+      )}
 
       {/* This site — always rendered to match the design */}
       <section className="section">

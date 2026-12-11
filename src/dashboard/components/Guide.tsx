@@ -300,6 +300,23 @@ Again: card resets, returns in 10 minutes`}</Pre>
         </P>
       </Section>
 
+      <Section num="07b" label="Focus check-in">
+        <H>Notice distraction within minutes, not hours.</H>
+        <P>
+          ScrollLearn counts how you use Chrome and tells you at the end of every check-in window
+          (15 minutes by default, aligned to the clock). Nothing leaves your device.
+        </P>
+        <List>
+          <Bullet><strong>What counts</strong>: the active tab of the focused window, plus active tabs that play audio. Idle time and a locked screen stop the count. Browser pages (new tab, settings, extension pages such as this dashboard) never count.</Bullet>
+          <Bullet><strong>Categories</strong>: each domain is Distracting, Work or Neutral. YouTube, Facebook, Instagram, TikTok, X and Reddit start as Distracting. Mark the current site from the popup in one click.</Bullet>
+          <Bullet><strong>Check-ins</strong>: a warning when Distracting time reaches the threshold (5 min by default), a short positive note when it is zero, and nothing when you were away. Two warnings in a row stay until you click them.</Bullet>
+          <Bullet><strong>Buttons</strong>: <strong>Back to work</strong> brings your last Work tab forward, and <strong>Snooze 30 min</strong> pauses alerts. Quiet hours do the same on a schedule.</Bullet>
+          <Bullet><strong>Reports</strong>: today in the popup, and day, week and month views in Stats (section J), with the change from the previous period.</Bullet>
+          <Bullet><strong>Page titles</strong>: each domain in the report opens to show its page titles, for example the videos you watched. Unread counters are removed. Mail titles show as [hidden], and email addresses and long numbers as [redacted]. Add your own rules, test them on a sample title, and keep titles for 30 days by default. Notifications show domains only unless you turn titles on.</Bullet>
+          <Bullet><strong>Your data</strong>: export it as CSV or JSON, or delete it all, in Settings section H.</Bullet>
+        </List>
+      </Section>
+
       <Section num="08" label="Settings">
         <H>What you can tune.</H>
         <List>

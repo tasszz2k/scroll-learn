@@ -1452,11 +1452,15 @@ function showContinueButton() {
     
     // Apply pause if configured
     if (settings.pauseMinutesAfterQuiz > 0) {
-      chrome.runtime.sendMessage({
-        type: 'pause_site',
-        domain: getDomainKey(),
-        minutes: settings.pauseMinutesAfterQuiz,
-      });
+      try {
+        chrome.runtime.sendMessage({
+          type: 'pause_site',
+          domain: getDomainKey(),
+          minutes: settings.pauseMinutesAfterQuiz,
+        }).catch(() => {});
+      } catch {
+        // Extension context invalidated: the pause is best-effort.
+      }
     }
   });
   
@@ -1773,11 +1777,15 @@ async function handleSkip(card: Card) {
  * Handle edit button - opens dashboard to edit the card
  */
 async function handleEdit(card: Card) {
-  // Store card ID to edit in local storage for dashboard to pick up
-  await chrome.storage.local.set({ editCardId: card.id, editDeckId: card.deckId });
+  try {
+    // Store card ID to edit in local storage for dashboard to pick up
+    await chrome.storage.local.set({ editCardId: card.id, editDeckId: card.deckId });
 
-  // Open dashboard via background script
-  await chrome.runtime.sendMessage({ type: 'open_dashboard' });
+    // Open dashboard via background script
+    await chrome.runtime.sendMessage({ type: 'open_dashboard' });
+  } catch (error) {
+    console.error('[ScrollLearn] Failed to open editor:', error);
+  }
   finishCard();
 }
 

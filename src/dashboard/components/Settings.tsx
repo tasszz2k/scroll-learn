@@ -9,8 +9,29 @@ import type {
   KeywordGroup,
   MessengerThemeId,
   FeedPauseStyle,
+  FocusCategory,
+  FocusTitleRule,
+  FocusTitleRuleKind,
 } from '../../common/types';
-import { DEFAULT_SETTINGS, GEMINI_API_MODELS, STORAGE_KEYS } from '../../common/types';
+import {
+  DEFAULT_FOCUS_DISTRACTING_DOMAINS,
+  DEFAULT_FOCUS_TITLE_RULES,
+  DEFAULT_SETTINGS,
+  FOCUS_INTERVALS,
+  GEMINI_API_MODELS,
+  STORAGE_KEYS,
+} from '../../common/types';
+import { setDomainCategory as setFocusDomainCategory } from '../../common/focus/classify';
+import { normalizeDomainInput } from '../../common/focus/domain';
+import type { FocusStatus } from '../../background/focus/notifier';
+import {
+  clampTitleRetention,
+  newTitleRuleId,
+  parseTitleRulesFile,
+  previewTitle,
+  titleRulesToJson,
+  validateTitleRule,
+} from '../../common/focus/titles';
 import { newKeywordGroupId } from '../../common/storage';
 import { MODEL_QUOTAS, getUsage, type GeminiApiUsage } from '../../common/gemini/quota';
 import { parseRegexEntry, validateAllowlistEntry } from '../../common/allowlist';
@@ -65,13 +86,15 @@ function SectionHead({ num, label, count }: { num: string; label: string; count?
   );
 }
 
-function Row({ label, hint, last, children }: { label: string; hint: ReactNode; last?: boolean; children: ReactNode }) {
+// `stacked` puts the controls under the text, for forms wider than the
+// 280px control column (they would otherwise overflow onto the hint).
+function Row({ label, hint, last, stacked, children }: { label: string; hint: ReactNode; last?: boolean; stacked?: boolean; children: ReactNode }) {
   return (
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: '1fr 280px',
-        gap: 32,
+        gridTemplateColumns: stacked ? '1fr' : '1fr 280px',
+        gap: stacked ? 14 : 32,
         padding: '20px 0',
         borderBottom: last ? 'none' : '1px solid var(--rule)',
         alignItems: 'center',
@@ -81,7 +104,7 @@ function Row({ label, hint, last, children }: { label: string; hint: ReactNode; 
         <div className="serif" style={{ fontSize: 16, fontWeight: 600 }}>{label}</div>
         <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 3, lineHeight: 1.45 }}>{hint}</div>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>{children}</div>
+      <div style={{ display: 'flex', justifyContent: stacked ? 'flex-start' : 'flex-end', minWidth: 0 }}>{children}</div>
     </div>
   );
 }
@@ -148,7 +171,7 @@ function ToggleControl({ on, onClick, label, ariaLabel }: { on: boolean; onClick
   );
 }
 
-function FieldInput({ value, onChange, mono, placeholder, secret }: { value: string; onChange: (v: string) => void; mono?: boolean; placeholder?: string; secret?: boolean }) {
+function FieldInput({ value, onChange, mono, placeholder, secret, alignLeft }: { value: string; onChange: (v: string) => void; mono?: boolean; placeholder?: string; secret?: boolean; alignLeft?: boolean }) {
   // Secrets render masked by default with a small reveal toggle. Browsers
   // also avoid autofill / spellcheck / password-manager prompts on
   // type="password", which is what we want for an HF token field.
@@ -177,7 +200,7 @@ function FieldInput({ value, onChange, mono, placeholder, secret }: { value: str
         spellCheck={isSecret ? false : undefined}
         style={{
           width: '100%',
-          textAlign: 'right',
+          textAlign: alignLeft ? 'left' : 'right',
           padding: '0 14px',
           background: 'transparent',
           border: 'none',
@@ -612,6 +635,685 @@ function KeywordGroupCard({
   );
 }
 
+/* ----- Focus check-in ----- */
+
+type FocusSaveStatus = 'idle' | 'saving' | 'saved';
+
+const FOCUS_CATEGORY_OPTIONS: { value: FocusCategory; label: string }[] = [
+  { value: 'distracting', label: 'Distracting' },
+  { value: 'work', label: 'Work' },
+  { value: 'neutral', label: 'Neutral' },
+];
+
+const timeInputStyle: React.CSSProperties = {
+  border: '1px solid var(--rule-2)',
+  borderRadius: 8,
+  background: 'var(--card)',
+  height: 40,
+  boxSizing: 'border-box',
+  padding: '0 10px',
+  font: 'inherit',
+  fontSize: 13,
+  color: 'var(--ink)',
+};
+
+function downloadText(text: string, filename: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function fetchFocusStatus(): Promise<FocusStatus | null> {
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'get_focus_status' });
+    return res?.ok ? (res.data as FocusStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clockTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function describeFocusStatus(st: FocusStatus | null, enabled: boolean): string {
+  if (!enabled) return 'Tracking is off, so no check-in runs.';
+  if (!st) return 'Status not available.';
+  const parts: string[] = [];
+  if (st.permission !== 'granted') parts.push('Chrome blocks notifications from ScrollLearn.');
+  parts.push(st.nextCheckinAt ? `Next check-in at ${clockTime(st.nextCheckinAt)}.` : 'No check-in is scheduled.');
+  const last = st.lastResult;
+  if (last) {
+    const verb = last.outcome === 'shown' ? 'shown' : last.outcome === 'skipped' ? 'skipped' : 'failed';
+    parts.push(`Last check-in (${clockTime(last.at)}) ${verb}: ${last.detail}.`);
+  }
+  return parts.join(' ');
+}
+
+function FocusSection({
+  s,
+  patch,
+  status,
+}: {
+  s: SettingsType;
+  patch: (p: Partial<SettingsType>) => void;
+  status: FocusSaveStatus;
+}) {
+  const confirm = useConfirm();
+  const [notifyStatus, setNotifyStatus] = useState<FocusStatus | null>(null);
+  const [testMsg, setTestMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      void fetchFocusStatus().then(st => {
+        if (!cancelled) setNotifyStatus(st);
+      });
+    };
+    load();
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && changes[STORAGE_KEYS.FOCUS_CHECKIN]) load();
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => {
+      cancelled = true;
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, [s.focusEnabled, s.focusIntervalMin]);
+
+  async function sendTest() {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'focus_test_notification' });
+      setTestMsg(
+        res?.ok
+          ? 'Sent. If you see nothing, your system hides Chrome notifications.'
+          : `Chrome refused it: ${res?.error ?? 'unknown error'}`,
+      );
+    } catch (error) {
+      setTestMsg(`Could not reach the extension: ${String(error)}`);
+    }
+  }
+  const [domainInput, setDomainInput] = useState('');
+  const [domainCategory, setDomainCategory] = useState<FocusCategory>('distracting');
+  const [domainError, setDomainError] = useState<string | null>(null);
+  const [ruleDomain, setRuleDomain] = useState('');
+  const [ruleCategory, setRuleCategory] = useState<FocusCategory>('work');
+  const [ruleFrom, setRuleFrom] = useState('09:00');
+  const [ruleTo, setRuleTo] = useState('18:00');
+  const [ruleError, setRuleError] = useState<string | null>(null);
+  const [dataMsg, setDataMsg] = useState<string | null>(null);
+
+  function moveDomain(domain: string, category: FocusCategory) {
+    patch(setFocusDomainCategory(s, domain, category));
+  }
+
+  function addDomain() {
+    const domain = normalizeDomainInput(domainInput);
+    if (!domain) {
+      setDomainError('Enter a domain such as discord.com');
+      return;
+    }
+    setDomainError(null);
+    setDomainInput('');
+    moveDomain(domain, domainCategory);
+  }
+
+  function addRule() {
+    const domain = normalizeDomainInput(ruleDomain);
+    if (!domain) {
+      setRuleError('Enter a domain such as discord.com');
+      return;
+    }
+    setRuleError(null);
+    setRuleDomain('');
+    patch({ focusTimeRules: [...s.focusTimeRules, { domain, category: ruleCategory, from: ruleFrom, to: ruleTo }] });
+  }
+
+  async function exportData(format: 'csv' | 'json') {
+    const res = await chrome.runtime.sendMessage({ type: 'focus_export', format });
+    if (!res?.ok) {
+      setDataMsg(res?.error ?? 'Export failed');
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadText(
+      String(res.data),
+      `scrolllearn-focus-${stamp}.${format}`,
+      format === 'csv' ? 'text/csv' : 'application/json',
+    );
+    setDataMsg(null);
+  }
+
+  async function deleteAll() {
+    const ok = await confirm({
+      title: 'Delete all focus data',
+      message: 'Delete every recorded minute of browsing time? Your focus settings and category lists stay. This cannot be undone.',
+      confirmLabel: 'Delete focus data',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    const res = await chrome.runtime.sendMessage({ type: 'focus_delete_all' });
+    setDataMsg(res?.ok ? 'All focus data deleted.' : (res?.error ?? 'Delete failed'));
+  }
+
+  const pillList = (domains: string[]) => (
+    <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      {domains.length === 0 && <li style={{ fontSize: 12, color: 'var(--ink-4)' }}>None</li>}
+      {domains.map(d => (
+        <li key={d}>
+          <span className="pill" style={{ paddingRight: 6, gap: 4 }}>
+            {d}
+            <button
+              type="button"
+              onClick={() => moveDomain(d, 'neutral')}
+              aria-label={`Remove ${d}`}
+              style={{ background: 'transparent', border: 'none', color: 'var(--ink-3)', cursor: 'pointer', padding: 0, fontSize: 14, lineHeight: 1 }}
+            >x</button>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <section style={{ marginTop: 48 }}>
+      <SectionHead
+        num="H"
+        label="Focus check-in"
+        count={status === 'saved' ? 'AUTO-SAVED' : status === 'saving' ? 'SAVING...' : 'LOCAL ONLY'}
+      />
+      <div className="card-flat" style={{ padding: '4px 28px' }}>
+        <Row
+          label="Track browsing focus"
+          hint="Counts time on the active tab of the focused window, plus active tabs that play audio. Browser pages such as the new tab page and this dashboard do not count. Stores domains and cleaned page titles (see Page titles below) on this device only, and sends nothing over the network."
+        >
+          <ToggleControl on={s.focusEnabled} onClick={() => patch({ focusEnabled: !s.focusEnabled })} ariaLabel="Track browsing focus" />
+        </Row>
+        <Row
+          label="Notification status"
+          hint={
+            <>
+              {describeFocusStatus(notifyStatus, s.focusEnabled)}
+              {testMsg && <> {testMsg}</>}
+              <br />
+              If the test does not appear on macOS, open System Settings, then Notifications, then Google Chrome, and allow
+              notifications. Do Not Disturb and Focus modes also hide them.
+            </>
+          }
+        >
+          <button type="button" className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => void sendTest()}>
+            Send test notification
+          </button>
+        </Row>
+        <Row label="Check-in interval" hint="A notification at the end of every window. Windows align to the clock, for example :00, :15, :30 and :45.">
+          <StyledSelect<string>
+            value={String(s.focusIntervalMin)}
+            onChange={v => {
+              const n = Number(v);
+              patch({ focusIntervalMin: n, focusThresholdMin: Math.min(s.focusThresholdMin, n) });
+            }}
+            options={FOCUS_INTERVALS.map(n => ({ value: String(n), label: `${n} min` }))}
+          />
+        </Row>
+        <Row label="Alert threshold" hint="Distracting minutes in one window that make the check-in a warning. 0 makes every window a warning.">
+          <Stepper
+            value={s.focusThresholdMin}
+            unit="min"
+            min={0}
+            max={s.focusIntervalMin}
+            onChange={n => patch({ focusThresholdMin: n })}
+          />
+        </Row>
+        <Row label="Idle timeout" hint="No input for this long stops focused time. A playing video still counts; a locked screen stops everything.">
+          <Stepper value={s.focusIdleTimeoutSec} unit="sec" min={15} max={300} step={15} onChange={n => patch({ focusIdleTimeoutSec: n })} />
+        </Row>
+        <Row label="Escalation" hint="When 2 windows in a row are over the threshold, the notification stays until you click it.">
+          <ToggleControl on={s.focusEscalation} onClick={() => patch({ focusEscalation: !s.focusEscalation })} ariaLabel="Escalation" />
+        </Row>
+        <Row label="Hourly summary" hint="Every hour: active time, time per category and the top 3 domains, also when you were not distracted.">
+          <ToggleControl on={s.focusHourlySummary} onClick={() => patch({ focusHourlySummary: !s.focusHourlySummary })} ariaLabel="Hourly summary" />
+        </Row>
+        <Row label='Ask "What did you do?" first' hint="The check-in first asks you to guess, then shows the real numbers.">
+          <ToggleControl on={s.focusAskFirst} onClick={() => patch({ focusAskFirst: !s.focusAskFirst })} ariaLabel="Ask first" />
+        </Row>
+        <Row
+          label="Track incognito"
+          hint="Also count incognito tabs. Chrome only shows them to the extension when Allow in Incognito is on in chrome://extensions."
+        >
+          <ToggleControl on={s.focusTrackIncognito} onClick={() => patch({ focusTrackIncognito: !s.focusTrackIncognito })} ariaLabel="Track incognito" />
+        </Row>
+        <Row label="Data retention" hint="Days of focus history to keep. Older days are deleted automatically.">
+          <Stepper
+            value={s.focusRetentionDays}
+            unit="days"
+            min={7}
+            max={365}
+            step={s.focusRetentionDays < 30 ? 1 : 15}
+            onChange={n => patch({ focusRetentionDays: n, focusTitleRetentionDays: Math.min(s.focusTitleRetentionDays, n) })}
+          />
+        </Row>
+        <Row label="Quiet hours" hint="No check-in or hourly notifications inside these ranges. Tracking continues." last={s.focusQuietHours.length === 0}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ padding: '8px 14px', fontSize: 12 }}
+            onClick={() => patch({ focusQuietHours: [...s.focusQuietHours, { from: '22:00', to: '07:00' }] })}
+          >
+            Add range
+          </button>
+        </Row>
+        {s.focusQuietHours.length > 0 && (
+          <div style={{ padding: '0 0 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {s.focusQuietHours.map((r, i) => (
+              <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>
+                <input
+                  type="time"
+                  value={r.from}
+                  style={timeInputStyle}
+                  aria-label="Quiet from"
+                  onChange={e => patch({ focusQuietHours: s.focusQuietHours.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)) })}
+                />
+                <span style={{ color: 'var(--ink-3)' }}>to</span>
+                <input
+                  type="time"
+                  value={r.to}
+                  style={timeInputStyle}
+                  aria-label="Quiet to"
+                  onChange={e => patch({ focusQuietHours: s.focusQuietHours.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)) })}
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '6px 10px', fontSize: 12 }}
+                  onClick={() => patch({ focusQuietHours: s.focusQuietHours.filter((_, j) => j !== i) })}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="card-flat" style={{ padding: '4px 28px', marginTop: 16 }}>
+        <Row
+          label="Categories"
+          hint="A listed domain also covers its subdomains. Anything not listed is Neutral. To move a domain to the other list, add it again with the other category. A change applies from the next check-in window."
+          stacked
+        >
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <FieldInput value={domainInput} onChange={setDomainInput} placeholder="discord.com" alignLeft />
+            <StyledSelect<FocusCategory>
+              value={domainCategory}
+              onChange={setDomainCategory}
+              options={FOCUS_CATEGORY_OPTIONS.filter(o => o.value !== 'neutral')}
+            />
+            <button type="button" onClick={addDomain} className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 12 }}>
+              Add
+            </button>
+          </div>
+        </Row>
+        <div style={{ padding: '14px 0', borderBottom: '1px solid var(--rule)' }}>
+          {domainError && <div className="mono" style={{ fontSize: 11, color: 'var(--rose)', marginBottom: 8 }}>{domainError}</div>}
+          <div className="eyebrow" style={{ marginBottom: 8 }}>Distracting</div>
+          {pillList(s.focusDistractingDomains)}
+          <div className="eyebrow" style={{ margin: '14px 0 8px' }}>Work</div>
+          {pillList(s.focusWorkDomains)}
+          <div style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ padding: '6px 12px', fontSize: 12 }}
+              onClick={() => patch({ focusDistractingDomains: [...DEFAULT_FOCUS_DISTRACTING_DOMAINS] })}
+            >
+              Reset Distracting list
+            </button>
+          </div>
+        </div>
+        <Row
+          label="Time-of-day rules"
+          hint="Give a domain another category inside a daily time range, for example discord.com is Work from 09:00 to 18:00. Rules win over the lists."
+          last={s.focusTimeRules.length === 0 && !ruleError}
+          stacked
+        >
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <FieldInput value={ruleDomain} onChange={setRuleDomain} placeholder="discord.com" alignLeft />
+            <StyledSelect<FocusCategory> value={ruleCategory} onChange={setRuleCategory} options={FOCUS_CATEGORY_OPTIONS} />
+            <input type="time" value={ruleFrom} onChange={e => setRuleFrom(e.target.value)} style={timeInputStyle} aria-label="Rule from" />
+            <span style={{ color: 'var(--ink-3)' }}>to</span>
+            <input type="time" value={ruleTo} onChange={e => setRuleTo(e.target.value)} style={timeInputStyle} aria-label="Rule to" />
+            <button type="button" onClick={addRule} className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 12 }}>
+              Add rule
+            </button>
+          </div>
+        </Row>
+        {(ruleError || s.focusTimeRules.length > 0) && (
+          <div style={{ padding: '0 0 16px' }}>
+            {ruleError && <div className="mono" style={{ fontSize: 11, color: 'var(--rose)', marginBottom: 8 }}>{ruleError}</div>}
+            {s.focusTimeRules.map((r, i) => (
+              <div key={`${r.domain}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', fontSize: 13 }}>
+                <span>
+                  <span className="mono">{r.domain}</span> is {FOCUS_CATEGORY_OPTIONS.find(o => o.value === r.category)?.label} from{' '}
+                  <span className="mono">{r.from}</span> to <span className="mono">{r.to}</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                  onClick={() => patch({ focusTimeRules: s.focusTimeRules.filter((_, j) => j !== i) })}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <FocusTitlesCard s={s} patch={patch} />
+
+      <div className="card-flat" style={{ padding: '4px 28px', marginTop: 16 }}>
+        <Row label="Export focus data" hint="Hourly totals per domain and category, as CSV for a spreadsheet or JSON for a backup.">
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => void exportData('csv')}>
+              CSV
+            </button>
+            <button type="button" className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => void exportData('json')}>
+              JSON
+            </button>
+          </div>
+        </Row>
+        <Row
+          label="Delete focus data"
+          hint={dataMsg ?? 'Deletes all recorded browsing time from this device. Settings and category lists stay.'}
+          last
+        >
+          <button
+            type="button"
+            onClick={() => void deleteAll()}
+            className="btn"
+            style={{ background: 'transparent', color: 'var(--rose)', border: '1px solid var(--rose)', padding: '10px 18px' }}
+          >
+            Delete all focus data
+          </button>
+        </Row>
+      </div>
+    </section>
+  );
+}
+
+const TITLE_RULE_KINDS: { value: FocusTitleRuleKind; label: string }[] = [
+  { value: 'domain', label: 'Domain: hide title' },
+  { value: 'url', label: 'URL pattern: hide title' },
+  { value: 'title', label: 'Title pattern: redact text' },
+];
+
+const TITLE_RULE_PLACEHOLDER: Record<FocusTitleRuleKind, string> = {
+  domain: '*.mybank.com',
+  url: 'mail.google.com/mail/*',
+  title: 'project\\s+falcon',
+};
+
+function ruleSummary(rule: FocusTitleRule): string {
+  if (rule.kind === 'domain') return 'Hides titles on this domain and its subdomains';
+  if (rule.kind === 'url') return 'Hides titles on matching URLs';
+  return `Replaces matches with ${rule.replacement ?? '[redacted]'}`;
+}
+
+function FocusTitlesCard({ s, patch }: { s: SettingsType; patch: (p: Partial<SettingsType>) => void }) {
+  const confirm = useConfirm();
+  const rules = s.focusTitleRules ?? [];
+  const [kind, setKind] = useState<FocusTitleRuleKind>('domain');
+  const [pattern, setPattern] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [ruleErr, setRuleErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [sampleTitle, setSampleTitle] = useState('');
+  const [sampleUrl, setSampleUrl] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const draftErr = pattern.trim() ? validateTitleRule({ kind, pattern }) : null;
+  const draft: FocusTitleRule | null =
+    pattern.trim() && !draftErr
+      ? {
+          id: editingId ?? 'draft',
+          kind,
+          pattern: pattern.trim(),
+          enabled: true,
+          ...(kind === 'title' && replacement ? { replacement } : {}),
+        }
+      : null;
+  const previewRules = draft
+    ? editingId
+      ? rules.map(r => (r.id === editingId ? draft : r))
+      : [...rules, draft]
+    : rules;
+  const preview = sampleTitle.trim() ? previewTitle(sampleTitle, sampleUrl, previewRules) : null;
+
+  function resetForm() {
+    setPattern('');
+    setReplacement('');
+    setEditingId(null);
+    setRuleErr(null);
+  }
+
+  async function saveRule() {
+    const err = validateTitleRule({ kind, pattern });
+    if (err) {
+      setRuleErr(err);
+      return;
+    }
+    const existing = editingId ? rules.find(r => r.id === editingId) : undefined;
+    const rule: FocusTitleRule = {
+      id: editingId ?? newTitleRuleId(),
+      kind,
+      pattern: pattern.trim(),
+      enabled: existing?.enabled ?? true,
+      ...(kind === 'title' && replacement ? { replacement } : {}),
+    };
+    patch({ focusTitleRules: editingId ? rules.map(r => (r.id === editingId ? rule : r)) : [...rules, rule] });
+    const isNew = !editingId;
+    resetForm();
+    setMsg(null);
+    if (!isNew) return;
+    // PT-12: stored titles have no URL, so a URL rule can only apply forward.
+    if (rule.kind === 'url') {
+      setMsg('Rule added. URL rules apply to new titles only, because URLs are never stored.');
+      return;
+    }
+    const ok = await confirm({
+      title: 'Apply to stored titles?',
+      message: 'The rule applies to new titles from now on. Also rewrite the titles that are already stored? This cannot be undone.',
+      confirmLabel: 'Apply to stored titles',
+      cancelLabel: 'New titles only',
+    });
+    if (!ok) {
+      setMsg('Rule added. It applies to new titles.');
+      return;
+    }
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'focus_apply_title_rule', rule });
+      setMsg(res?.ok ? `Rule added and applied to ${Number(res.data)} stored days.` : `Could not apply: ${res?.error ?? 'unknown error'}`);
+    } catch (error) {
+      setMsg(`Could not apply: ${String(error)}`);
+    }
+  }
+
+  function editRule(rule: FocusTitleRule) {
+    setEditingId(rule.id);
+    setKind(rule.kind);
+    setPattern(rule.pattern);
+    setReplacement(rule.replacement ?? '');
+    setRuleErr(null);
+  }
+
+  function restoreDefaults() {
+    const custom = rules.filter(r => !DEFAULT_FOCUS_TITLE_RULES.some(d => d.id === r.id));
+    patch({ focusTitleRules: [...DEFAULT_FOCUS_TITLE_RULES.map(r => ({ ...r })), ...custom] });
+    setMsg('Default rules restored. Your own rules stay.');
+  }
+
+  async function importRules(file: File) {
+    const parsed = parseTitleRulesFile(await file.text());
+    if (!parsed) {
+      setMsg('This file is not a rules file.');
+      return;
+    }
+    const ok = await confirm({
+      title: 'Replace redaction rules',
+      message: `Replace your ${rules.length} rules with the ${parsed.rules.length} rules in this file?${
+        parsed.skipped > 0 ? ` ${parsed.skipped} rules in the file are not valid and are skipped.` : ''
+      }`,
+      confirmLabel: 'Replace rules',
+    });
+    if (!ok) return;
+    patch({ focusTitleRules: parsed.rules });
+    setMsg(`Imported ${parsed.rules.length} rules.`);
+  }
+
+  const smallBtn: React.CSSProperties = { padding: '4px 10px', fontSize: 12 };
+
+  return (
+    <div className="card-flat" style={{ padding: '4px 28px', marginTop: 16 }}>
+      <Row
+        label="Page titles in notifications"
+        hint="Show the top page title next to each domain in check-in and hourly notifications. Off by default, because a notification can show during a screen share."
+      >
+        <ToggleControl
+          on={s.focusTitlesInNotifications}
+          onClick={() => patch({ focusTitlesInNotifications: !s.focusTitlesInNotifications })}
+          ariaLabel="Page titles in notifications"
+        />
+      </Row>
+      <Row label="Title retention" hint="Days of page titles to keep. Titles are kept for a shorter time than domain totals.">
+        <Stepper
+          value={clampTitleRetention(s.focusTitleRetentionDays, s.focusRetentionDays)}
+          unit="days"
+          min={7}
+          max={s.focusRetentionDays}
+          step={s.focusTitleRetentionDays < 30 ? 1 : 15}
+          onChange={n => patch({ focusTitleRetentionDays: n })}
+        />
+      </Row>
+      <Row
+        label="Redaction rules"
+        hint="Rules run before a title is stored, so hidden text never reaches storage. Time still counts under the domain. Incognito titles are never stored."
+        stacked
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <StyledSelect<FocusTitleRuleKind> value={kind} onChange={setKind} options={TITLE_RULE_KINDS} />
+            <FieldInput value={pattern} onChange={setPattern} placeholder={TITLE_RULE_PLACEHOLDER[kind]} mono alignLeft />
+            {kind === 'title' && (
+              <FieldInput value={replacement} onChange={setReplacement} placeholder="[redacted]" alignLeft />
+            )}
+            <button type="button" onClick={() => void saveRule()} className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 12 }}>
+              {editingId ? 'Save rule' : 'Add rule'}
+            </button>
+            {editingId && (
+              <button type="button" onClick={resetForm} className="btn btn-ghost" style={{ padding: '8px 14px', fontSize: 12 }}>
+                Cancel
+              </button>
+            )}
+          </div>
+          {(ruleErr || draftErr) && (
+            <div className="mono" style={{ fontSize: 11, color: 'var(--rose)' }}>{ruleErr ?? draftErr}</div>
+          )}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span className="eyebrow">Test</span>
+            <FieldInput value={sampleTitle} onChange={setSampleTitle} placeholder="Sample title" alignLeft />
+            <FieldInput value={sampleUrl} onChange={setSampleUrl} placeholder="Sample URL (optional)" mono alignLeft />
+          </div>
+          {sampleTitle.trim() && (
+            <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>
+              {draft ? 'With this rule, stored as: ' : 'Stored as: '}
+              {preview === null ? <em>no title</em> : <span className="mono">{preview}</span>}
+            </div>
+          )}
+        </div>
+      </Row>
+      <div style={{ padding: '4px 0 16px' }}>
+        {msg && <div style={{ fontSize: 12, color: 'var(--ink-3)', marginBottom: 8 }}>{msg}</div>}
+        {rules.length === 0 && <div style={{ fontSize: 12, color: 'var(--ink-4)' }}>No rules. Every title is stored after cleaning.</div>}
+        {rules.map(rule => (
+          <div
+            key={rule.id}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '6px 0',
+              borderTop: '1px solid var(--rule)',
+              fontSize: 13,
+              opacity: rule.enabled ? 1 : 0.55,
+            }}
+          >
+            <span className="eyebrow" style={{ width: 52, flexShrink: 0 }}>{rule.kind}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="mono" style={{ wordBreak: 'break-all' }}>{rule.pattern}</span>
+              <span style={{ display: 'block', fontSize: 11, color: 'var(--ink-4)' }}>{ruleSummary(rule)}</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={smallBtn}
+              onClick={() => patch({ focusTitleRules: rules.map(r => (r.id === rule.id ? { ...r, enabled: !r.enabled } : r)) })}
+            >
+              {rule.enabled ? 'On' : 'Off'}
+            </button>
+            <button type="button" className="btn btn-ghost" style={smallBtn} onClick={() => editRule(rule)}>
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={smallBtn}
+              aria-label={`Remove rule ${rule.pattern}`}
+              onClick={() => {
+                if (editingId === rule.id) resetForm();
+                patch({ focusTitleRules: rules.filter(r => r.id !== rule.id) });
+              }}
+            >
+              x
+            </button>
+          </div>
+        ))}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-ghost" style={{ padding: '6px 12px', fontSize: 12 }} onClick={restoreDefaults}>
+            Restore default rules
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ padding: '6px 12px', fontSize: 12 }}
+            onClick={() => downloadText(titleRulesToJson(rules), 'scrolllearn-title-rules.json', 'application/json')}
+          >
+            Export rules
+          </button>
+          <button type="button" className="btn btn-ghost" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => fileRef.current?.click()}>
+            Import rules
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={e => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void importRules(file);
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ----- Settings ----- */
 
 export default function Settings({ settings, onSave }: SettingsProps) {
@@ -631,6 +1333,8 @@ export default function Settings({ settings, onSave }: SettingsProps) {
   const networkSignalsAutoSaveSkipFirst = useRef(true);
   const [feedLimitAutoSaveStatus, setFeedLimitAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const feedLimitAutoSaveSkipFirst = useRef(true);
+  const [focusAutoSaveStatus, setFocusAutoSaveStatus] = useState<FocusSaveStatus>('idle');
+  const focusAutoSaveSkipFirst = useRef(true);
   const [keywordInput, setKeywordInput] = useState('');
   const [noteAutoSaveStatus, setNoteAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const noteAutoSaveSkipFirst = useRef(true);
@@ -879,6 +1583,52 @@ export default function Settings({ settings, onSave }: SettingsProps) {
     }, 400);
     return () => clearTimeout(timer);
   }, [localSettings.feedLimitEnabled, localSettings.feedLimitMinutes, localSettings.feedPauseHours, localSettings.feedPauseStyle]);
+
+  // The popup can mark a domain while this page is open. Take its lists so a
+  // later auto-save here does not write the old lists back.
+  const focusListsKey = JSON.stringify([settings.focusDistractingDomains, settings.focusWorkDomains]);
+  const lastFocusListsKey = useRef(focusListsKey);
+  useEffect(() => {
+    // Any other save also reloads the prop; only a real list change counts.
+    if (lastFocusListsKey.current === focusListsKey) return;
+    lastFocusListsKey.current = focusListsKey;
+    const [distracting, work] = JSON.parse(focusListsKey) as [string[], string[]];
+    setLocalSettings(prev => ({ ...prev, focusDistractingDomains: distracting, focusWorkDomains: work }));
+  }, [focusListsKey]);
+
+  // Auto-save focus check-in, so the next check-in window already uses it.
+  const focusPatch: Partial<SettingsType> = {
+    focusEnabled: localSettings.focusEnabled,
+    focusIntervalMin: localSettings.focusIntervalMin,
+    focusThresholdMin: localSettings.focusThresholdMin,
+    focusIdleTimeoutSec: localSettings.focusIdleTimeoutSec,
+    focusEscalation: localSettings.focusEscalation,
+    focusHourlySummary: localSettings.focusHourlySummary,
+    focusQuietHours: localSettings.focusQuietHours,
+    focusTrackIncognito: localSettings.focusTrackIncognito,
+    focusRetentionDays: localSettings.focusRetentionDays,
+    focusAskFirst: localSettings.focusAskFirst,
+    focusDistractingDomains: localSettings.focusDistractingDomains,
+    focusWorkDomains: localSettings.focusWorkDomains,
+    focusTimeRules: localSettings.focusTimeRules,
+    focusTitlesInNotifications: localSettings.focusTitlesInNotifications,
+    focusTitleRules: localSettings.focusTitleRules,
+    focusTitleRetentionDays: localSettings.focusTitleRetentionDays,
+  };
+  const focusPatchKey = JSON.stringify(focusPatch);
+  useEffect(() => {
+    if (focusAutoSaveSkipFirst.current) {
+      focusAutoSaveSkipFirst.current = false;
+      return;
+    }
+    setFocusAutoSaveStatus('saving');
+    const timer = setTimeout(async () => {
+      await onSaveRef.current(JSON.parse(focusPatchKey) as Partial<SettingsType>);
+      setFocusAutoSaveStatus('saved');
+      setTimeout(() => setFocusAutoSaveStatus('idle'), 1500);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [focusPatchKey]);
 
   async function handleSave() {
     setSaving(true);
@@ -2073,9 +2823,16 @@ export default function Settings({ settings, onSave }: SettingsProps) {
         </div>
       </section>
 
-      {/* === H · DATA === */}
+      {/* === H · FOCUS CHECK-IN === */}
+      <FocusSection
+        s={localSettings}
+        patch={p => setLocalSettings(prev => ({ ...prev, ...p }))}
+        status={focusAutoSaveStatus}
+      />
+
+      {/* === I · DATA === */}
       <section style={{ marginTop: 48, marginBottom: 24 }}>
-        <SectionHead num="H" label="Data" count="EXPORT · WIPE" />
+        <SectionHead num="I" label="Data" count="EXPORT · WIPE" />
         <div className="card-flat" style={{ padding: '4px 28px' }}>
           <Row label="Export" hint="Download every card and deck as JSON for backup or migration.">
             <button
@@ -2127,9 +2884,9 @@ export default function Settings({ settings, onSave }: SettingsProps) {
         </div>
       </section>
 
-      {/* === I · ABOUT === */}
+      {/* === J · ABOUT === */}
       <section style={{ marginTop: 48, marginBottom: 48 }}>
-        <SectionHead num="I" label="About" count={`v${chrome.runtime.getManifest().version}`} />
+        <SectionHead num="J" label="About" count={`v${chrome.runtime.getManifest().version}`} />
         <div className="card-flat" style={{ padding: '4px 28px' }}>
           <Row label="Extension" hint="Name and current installed version." last>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type {
   Stats as StatsType,
   Deck,
@@ -12,6 +12,7 @@ import type {
 } from '../../common/types';
 import { AI_REASONS, STORAGE_KEYS, emptyAiHideStats } from '../../common/types';
 import EditorialHeader from './EditorialHeader';
+import FocusReport from './FocusReport';
 import { calculateRetentionRate } from '../../background/scheduler';
 import {
   dailySessionMs,
@@ -139,6 +140,7 @@ export default function Stats({ stats, decks, cards, notes, settings }: StatsPro
   // chrome.storage.onChanged so the panel ticks up while the user scrolls a
   // social feed in another tab.
   const [aiHideStats, setAiHideStats] = useState<AiHideStats>(() => emptyAiHideStats());
+  const [aiLoaded, setAiLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -148,6 +150,8 @@ export default function Stats({ stats, decks, cards, notes, settings }: StatsPro
         if (resp?.ok && resp.data) setAiHideStats(resp.data as AiHideStats);
       } catch {
         // SW asleep -- leave defaults; live-sync will fill in.
+      } finally {
+        if (!cancelled) setAiLoaded(true);
       }
     }
     void load();
@@ -167,6 +171,21 @@ export default function Stats({ stats, decks, cards, notes, settings }: StatsPro
       try { chrome.storage.onChanged.removeListener(onChanged); } catch { /* ignore */ }
     };
   }, []);
+
+  // '#stats:focus' and '#stats:focus:<start>-<end>' (the check-in notification
+  // link) jump to section J. It waits for the AI review panel above, because
+  // its data changes its height and would push section J down after the
+  // scroll. globalThis, because this component has a local named `window`.
+  const focusSectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!aiLoaded) return;
+    function scrollToFocus() {
+      if (globalThis.location.hash.startsWith('#stats:focus')) focusSectionRef.current?.scrollIntoView({ block: 'start' });
+    }
+    scrollToFocus();
+    globalThis.addEventListener('hashchange', scrollToFocus);
+    return () => globalThis.removeEventListener('hashchange', scrollToFocus);
+  }, [aiLoaded]);
 
   // ----- Big numbers --------------------------------------------------------
   const totalCards = cards.length;
@@ -1184,6 +1203,11 @@ export default function Stats({ stats, decks, cards, notes, settings }: StatsPro
             );
           })()
         )}
+      </section>
+
+      <section ref={focusSectionRef} style={{ marginTop: 48 }}>
+        <div className="eyebrow">J · Browsing focus · day / week / month</div>
+        <FocusReport intervalMin={settings?.focusIntervalMin ?? 15} enabled={settings?.focusEnabled ?? false} />
       </section>
     </div>
   );

@@ -187,7 +187,7 @@ async function requestAiQualityReview(el: Element, text: string, settings: Setti
       // not double-count -- the day/total bump happened on the first sighting.
       if (!resp.data.cached) {
         try {
-          void chrome.runtime.sendMessage({ type: 'record_ai_hide', reason });
+          chrome.runtime.sendMessage({ type: 'record_ai_hide', reason }).catch(() => {});
         } catch {
           // SW asleep / context invalidated -- counter bump is best-effort.
         }

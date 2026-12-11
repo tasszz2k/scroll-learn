@@ -92,6 +92,60 @@ export type MessengerThemeId = 'default' | 'zalo' | 'cli';
 // quiz, or a scrollable feed of quiz posts in place of the real feed.
 export type FeedPauseStyle = 'panel' | 'feed';
 
+// Focus check-in: every browsed domain falls in exactly one category.
+export type FocusCategory = 'distracting' | 'work' | 'neutral';
+
+// Local clock range, "HH:MM". A range with from > to wraps over midnight.
+export interface FocusTimeRange {
+  from: string;
+  to: string;
+}
+
+// A domain gets a different category inside a daily time range, for example
+// a chat site is Work from 09:00 to 18:00.
+export interface FocusTimeRule extends FocusTimeRange {
+  domain: string;
+  category: FocusCategory;
+}
+
+export const FOCUS_INTERVALS = [5, 10, 15, 20, 30, 60] as const;
+
+export const DEFAULT_FOCUS_DISTRACTING_DOMAINS = [
+  'youtube.com',
+  'facebook.com',
+  'instagram.com',
+  'tiktok.com',
+  'x.com',
+  'reddit.com',
+];
+
+// Redaction rules for stored page titles. 'domain' and 'url' hide the whole
+// title as "[hidden]"; 'title' is a regular expression whose matches become
+// `replacement` (default "[redacted]").
+export type FocusTitleRuleKind = 'domain' | 'url' | 'title';
+
+export interface FocusTitleRule {
+  id: string;
+  kind: FocusTitleRuleKind;
+  pattern: string;
+  replacement?: string;
+  enabled: boolean;
+}
+
+export const DEFAULT_FOCUS_TITLE_RULES: FocusTitleRule[] = [
+  { id: 'default-gmail', kind: 'domain', pattern: 'mail.google.com', enabled: true },
+  { id: 'default-outlook-office', kind: 'domain', pattern: 'outlook.office.com', enabled: true },
+  { id: 'default-outlook-live', kind: 'domain', pattern: 'outlook.live.com', enabled: true },
+  {
+    id: 'default-email',
+    kind: 'title',
+    pattern: '[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}',
+    enabled: true,
+  },
+  { id: 'default-long-number', kind: 'title', pattern: '\\d{6,}', enabled: true },
+  { id: 'default-google-search', kind: 'title', pattern: '^.* - Google Search$', replacement: 'Google Search', enabled: true },
+];
+
 export interface Settings {
   showAfterNPosts: number; // Default 5
   pauseMinutesAfterQuiz: number; // Default 0
@@ -139,6 +193,24 @@ export interface Settings {
   feedLimitMinutes: number;
   feedPauseHours: number;
   feedPauseStyle: FeedPauseStyle;
+  // Focus check-in: local-only browsing tracker with clock-aligned
+  // notifications. A settings change applies from the next window.
+  focusEnabled: boolean;
+  focusIntervalMin: number; // One of FOCUS_INTERVALS, so windows align to the hour
+  focusThresholdMin: number; // Distracting minutes per window that make a warning; 0 = always warn
+  focusIdleTimeoutSec: number; // chrome.idle detection interval, 15..300
+  focusEscalation: boolean; // 2 warnings in a row -> a notification that stays
+  focusHourlySummary: boolean;
+  focusQuietHours: FocusTimeRange[];
+  focusTrackIncognito: boolean;
+  focusRetentionDays: number;
+  focusAskFirst: boolean; // Ask "What did you do?" before the real numbers
+  focusDistractingDomains: string[];
+  focusWorkDomains: string[];
+  focusTimeRules: FocusTimeRule[];
+  focusTitlesInNotifications: boolean;
+  focusTitleRules: FocusTitleRule[];
+  focusTitleRetentionDays: number; // 7 up to focusRetentionDays
   // Topic buckets that own the user's keywords. Source of truth -- the UI
   // edits this directly. The content blocker still reads the flat
   // `blockedKeywords` list below, which is auto-recomputed in
@@ -282,6 +354,22 @@ export const DEFAULT_SETTINGS: Settings = {
   feedLimitMinutes: 15,
   feedPauseHours: 2,
   feedPauseStyle: 'panel',
+  focusEnabled: true,
+  focusIntervalMin: 15,
+  focusThresholdMin: 5,
+  focusIdleTimeoutSec: 60,
+  focusEscalation: true,
+  focusHourlySummary: true,
+  focusQuietHours: [],
+  focusTrackIncognito: false,
+  focusRetentionDays: 90,
+  focusAskFirst: false,
+  focusDistractingDomains: [...DEFAULT_FOCUS_DISTRACTING_DOMAINS],
+  focusWorkDomains: [],
+  focusTimeRules: [],
+  focusTitlesInNotifications: false,
+  focusTitleRules: DEFAULT_FOCUS_TITLE_RULES.map(r => ({ ...r })),
+  focusTitleRetentionDays: 30,
   keywordGroups: [],
   blockedKeywords: [],
   keywordHits: {},
@@ -934,6 +1022,59 @@ export interface GetFeedBudgetMessage {
   type: 'get_feed_budget';
 }
 
+export type FocusReportRange = 'day' | 'week' | 'month';
+
+export interface GetFocusTodayMessage {
+  type: 'get_focus_today';
+}
+
+export interface GetFocusReportMessage {
+  type: 'get_focus_report';
+  range: FocusReportRange;
+  anchor: string; // Local date "YYYY-MM-DD" inside the wanted period
+}
+
+// One check-in window in epoch ms, as named by a notification.
+export interface GetFocusWindowMessage {
+  type: 'get_focus_window';
+  start: number;
+  end: number;
+}
+
+export interface FocusMarkDomainMessage {
+  type: 'focus_mark_domain';
+  domain: string;
+  category: FocusCategory;
+}
+
+export interface FocusSnoozeMessage {
+  type: 'focus_snooze';
+  minutes: number; // 0 cancels the snooze
+}
+
+export interface FocusExportMessage {
+  type: 'focus_export';
+  format: 'csv' | 'json';
+}
+
+export interface FocusDeleteAllMessage {
+  type: 'focus_delete_all';
+}
+
+export interface FocusTestNotificationMessage {
+  type: 'focus_test_notification';
+}
+
+export interface GetFocusStatusMessage {
+  type: 'get_focus_status';
+}
+
+// Rewrites the titles already stored with one new rule (PT-12).
+export interface FocusApplyTitleRuleMessage {
+  type: 'focus_apply_title_rule';
+  rule: FocusTitleRule;
+}
+
 export type Message =
   | GetNextCardMessage
   | CardAnsweredMessage
@@ -987,7 +1128,17 @@ export type Message =
   | RecordAiHideMessage
   | GetAiHideStatsMessage
   | FeedBudgetAddUsageMessage
-  | GetFeedBudgetMessage;
+  | GetFeedBudgetMessage
+  | GetFocusTodayMessage
+  | GetFocusReportMessage
+  | FocusMarkDomainMessage
+  | FocusSnoozeMessage
+  | FocusExportMessage
+  | FocusDeleteAllMessage
+  | FocusTestNotificationMessage
+  | GetFocusStatusMessage
+  | FocusApplyTitleRuleMessage
+  | GetFocusWindowMessage;
 
 // Response Types
 export interface SuccessResponse<T = undefined> {
@@ -1064,6 +1215,16 @@ export const STORAGE_KEYS = {
   AI_HIDE_STATS: 'scrolllearn_ai_hide_stats',
   // FeedBudgetState for the Facebook home feed time limit.
   FEED_BUDGET: 'scrolllearn_feed_budget',
+  // Focus check-in. Usage lives in one key per local day
+  // (FOCUS_DAY_PREFIX + "YYYY-MM-DD"); FOCUS_DAYS lists the stored dates so
+  // prune and delete never have to read all of chrome.storage.
+  FOCUS_DAY_PREFIX: 'scrolllearn_focus_day_',
+  FOCUS_DAYS: 'scrolllearn_focus_days',
+  FOCUS_TRACKER: 'scrolllearn_focus_tracker',
+  FOCUS_CHECKIN: 'scrolllearn_focus_checkin',
+  // Page title time, one key per local day, with its own shorter retention.
+  FOCUS_TITLE_PREFIX: 'scrolllearn_focus_titles_',
+  FOCUS_TITLE_DAYS: 'scrolllearn_focus_title_days',
 } as const;
 
 // Update Info

@@ -317,8 +317,10 @@ function flush() {
   const ms = Math.round(pendingMs);
   pendingMs = 0;
   lastFlushAt = Date.now();
-  chrome.runtime
-    .sendMessage({ type: 'feed_budget_add_usage', ms })
+  // Started from a resolved promise because sendMessage throws synchronously
+  // once the extension is reloaded, and that throw must reach the catch.
+  Promise.resolve()
+    .then(() => chrome.runtime.sendMessage({ type: 'feed_budget_add_usage', ms }))
     .then((response) => {
       if (response?.ok && response.data) {
         budget = response.data as FeedBudgetState;

@@ -46,6 +46,7 @@ function getTabFromHash(): Tab {
   // via getNotebookIdFromHash() below.
   const h = window.location.hash;
   if (h.startsWith('#shadow')) return 'shadow';
+  if (h.startsWith('#stats')) return 'stats';
   if (h.startsWith('#notebooks/') || h === '#notebooks') return 'notebooks';
   return HASH_TO_TAB[h] || 'decks';
 }

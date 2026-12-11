@@ -26,6 +26,7 @@ import { sm2Update, sortCardsForReview } from './scheduler';
 import { handleAiQualityReview } from './aiQualityReview';
 import { ensureFbNetworkTap } from './fbNetworkTap';
 import { getMessengerThemeCss } from './messengerThemes';
+import { handleFocusAlarm, handleFocusMessage, initFocus } from './focus';
 import {
   ALARM_CHECK_UPDATE,
   checkForUpdate,
@@ -136,6 +137,8 @@ function initialize() {
   // Listen for alarm events
   chrome.alarms.onAlarm.addListener(handleAlarm);
 
+  initFocus();
+
   // Run a prune sweep on startup to catch missed alarm runs
   pruneNotesNow().catch(err => console.error('[ScrollLearn] Initial note prune failed:', err));
 
@@ -197,6 +200,10 @@ async function handleAlarm(alarm: chrome.alarms.Alarm) {
 
     case ALARM_CHECK_UPDATE:
       await handleUpdateAlarm();
+      break;
+
+    default:
+      await handleFocusAlarm(alarm.name);
       break;
   }
 }
@@ -341,6 +348,18 @@ async function handleMessageAsync(message: Message): Promise<Response<unknown>> 
 
     case 'get_feed_budget':
       return handleGetFeedBudget();
+
+    case 'get_focus_today':
+    case 'get_focus_report':
+    case 'get_focus_window':
+    case 'focus_mark_domain':
+    case 'focus_snooze':
+    case 'focus_export':
+    case 'focus_delete_all':
+    case 'focus_test_notification':
+    case 'get_focus_status':
+    case 'focus_apply_title_rule':
+      return handleFocusMessage(message);
     
     case 'disable_site':
       return handleDisableSite(message.domain);

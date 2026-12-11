@@ -274,6 +274,17 @@ button.popup-version {
   margin-top: 2px;
 }
 
+/* Focus today summary opens the focus report. The negative margin keeps the
+   text aligned with the rest of the section while the hover fill has room. */
+.focus-summary {
+  margin: -6px -8px 0;
+  padding: 6px 8px 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.focus-summary:hover { background: var(--paper-2); }
+.focus-summary:focus-visible { outline: 2px solid var(--clay); outline-offset: 1px; }
+
 /* Active deck card */
 .deck-card {
   display: flex;
