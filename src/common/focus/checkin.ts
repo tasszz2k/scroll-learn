@@ -181,8 +181,10 @@ export function buildCheckin(
   };
 }
 
-// Shown every hour, also when Distracting time is low or zero (FR-21).
-export function buildHourly(bucket: UsageBucket, titles?: TitleUsage): { title: string; message: string } {
+// Shown every hour, also when Distracting time is low or zero (FR-21), but
+// not for an hour with no active time, where "0m active" only adds noise.
+export function buildHourly(bucket: UsageBucket, titles?: TitleUsage): { title: string; message: string } | null {
+  if (bucket.active < MIN_ACTIVE_MS) return null;
   const top = topDomains(bucket, 3);
   const parts = [
     `Distracting ${formatMinutes(bucket.distracting)}`,

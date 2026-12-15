@@ -72,6 +72,7 @@ Write a clear, learner-focused explanation of this card. Lead with the headword 
 - Meaning. Add a brief Vietnamese gloss when it helps comprehension.
 - 1 to 2 natural example sentences. For each, attach the Vietnamese translation on a continuation line under the bullet.
 - For vocabulary items, the word family or common collocations (verb / noun / adjective / adverb forms).
+- For vocabulary items, ALWAYS a "Synonyms:" block: 2 to 4 synonyms or near-synonyms as bullets, each with a short nuance note (register, strength, context) and a Vietnamese gloss.
 - Common confusions, near-synonyms, or pitfalls a learner at this stage typically hits.
 - For grammar / concept cards, cover the rule, exceptions, and contrasts with related structures.
 
@@ -107,7 +108,7 @@ ${describeNote(note)}
 
 TASK
 Write a learner-focused explanation of the highlighted text. Adapt the depth to the captured content:
-- If it is a single word: lead with the headword in **bold** plus part of speech, give meaning + Vietnamese gloss, the word family, and 1 to 2 natural example sentences (each with a Vietnamese continuation line under the bullet). Mention register and common collocations when useful.
+- If it is a single word: lead with the headword in **bold** plus part of speech, give meaning + Vietnamese gloss, the word family, a "Synonyms:" block (2 to 4 synonyms, each with a nuance note and Vietnamese gloss; always include it), and 1 to 2 natural example sentences (each with a Vietnamese continuation line under the bullet). Mention register and common collocations when useful.
 - If it is a phrase or idiom: explain its meaning and when it is used, contrast it briefly with one near-synonym, and give a natural example sentence with translation.
 - If it is a full sentence or longer passage: give a clean translation, then point out 2 to 3 high-value learnable items inside it (vocab, idioms, grammar) with a one-line note on each.
 

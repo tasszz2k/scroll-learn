@@ -161,6 +161,17 @@ export async function getForDoc(docId: string): Promise<Annotation[]> {
   }
 }
 
+// Every annotation of every document, for the backup export.
+export async function getAll(): Promise<Annotation[]> {
+  if (!indexedDbAvailable()) return [];
+
+  try {
+    return await withRequest<Annotation[]>('readonly', store => store.getAll());
+  } catch {
+    return [];
+  }
+}
+
 export async function put(annotation: Annotation): Promise<void> {
   if (!indexedDbAvailable()) {
     throw new Error('IndexedDB unavailable');

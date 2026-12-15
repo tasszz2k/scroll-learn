@@ -67,7 +67,7 @@ The MVP is the 15 Must items. Should and Could items can move to v2.
 | FR-14 | Check-in | Add two buttons to the notification: "Back to work" and "Snooze 30 min". | Should |
 | FR-15 | Check-in | When 2 windows in sequence are above the threshold, show a notification that stays until the user clicks it. | Should |
 | FR-16 | Check-in | Optionally ask "What did you do?" before the notification shows the real data. | Could |
-| FR-21 | Check-in | Every hour, show a summary notification for the last hour: active time, time per category and top 3 domains. Show it even when Distracting time is below the alert threshold. | Must |
+| FR-21 | Check-in | Every hour, show a summary notification for the last hour: active time, time per category and top 3 domains. Show it even when Distracting time is below the alert threshold. Do not show it when active time in the hour is less than 1 minute. | Must |
 | FR-17 | Reports | Show today in the popup: active time, time per category, top 5 domains and the longest Distracting session. Active time is clock time. Category totals can be higher because of overlap (FR-4). | Must |
 | FR-18 | Reports | Show reports by day, week and month, like Apple Screen Time: active and Distracting time, a bar chart per hour (day view) or per day (week and month views), top domains and the change from the previous period. | Must |
 | FR-19 | Data | Export all data as CSV or JSON. | Could |

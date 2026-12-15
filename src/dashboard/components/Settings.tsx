@@ -40,6 +40,7 @@ import EditorialHeader from './EditorialHeader';
 import SettingsKeywordSuggest from './SettingsKeywordSuggest';
 import SettingsKeywordAutoGroup from './SettingsKeywordAutoGroup';
 import { useConfirm } from '../hooks/useConfirm';
+import { exportBackupFile } from '../utils/backupExport';
 
 interface SettingsProps {
   settings: SettingsType;
@@ -1315,6 +1316,48 @@ function FocusTitlesCard({ s, patch }: { s: SettingsType; patch: (p: Partial<Set
 }
 
 /* ----- Settings ----- */
+
+function BackupExportRow() {
+  const [includeKeys, setIncludeKeys] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function exportNow() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { json, fileName } = await exportBackupFile({ includeApiKeys: includeKeys });
+      downloadText(json, fileName, 'application/json');
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Row
+      label="Export backup"
+      stacked
+      hint={
+        <>
+          One JSON file with cards, decks, notes, notebooks, settings and PDF highlights. Import it in Learn Desk on the iPad (Settings, Data and backup).
+          {error && <span style={{ display: 'block', marginTop: 6, color: 'var(--rose)' }}>Export failed: {error}</span>}
+        </>
+      }
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <button type="button" onClick={exportNow} disabled={busy} className="btn btn-ghost" style={{ padding: '10px 18px' }}>
+          {busy ? 'Exporting...' : 'Export backup'}
+        </button>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink-2)' }}>
+          <input type="checkbox" checked={includeKeys} onChange={e => setIncludeKeys(e.target.checked)} />
+          Include API keys (Gemini, ElevenLabs, Kokoro)
+        </label>
+      </div>
+    </Row>
+  );
+}
 
 export default function Settings({ settings, onSave }: SettingsProps) {
   const confirm = useConfirm();
@@ -2834,27 +2877,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
       <section style={{ marginTop: 48, marginBottom: 24 }}>
         <SectionHead num="I" label="Data" count="EXPORT · WIPE" />
         <div className="card-flat" style={{ padding: '4px 28px' }}>
-          <Row label="Export" hint="Download every card and deck as JSON for backup or migration.">
-            <button
-              type="button"
-              onClick={async () => {
-                const response = await chrome.runtime.sendMessage({ type: 'get_cards' });
-                if (response.ok) {
-                  const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: 'application/json' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = 'scrolllearn-export.json';
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }
-              }}
-              className="btn btn-ghost"
-              style={{ padding: '10px 18px' }}
-            >
-              Export all data
-            </button>
-          </Row>
+          <BackupExportRow />
           <Row label="Clear" hint="Delete every card, deck, note, and setting. This cannot be undone." last>
             <button
               type="button"

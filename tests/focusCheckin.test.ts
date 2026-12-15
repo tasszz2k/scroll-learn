@@ -141,7 +141,14 @@ describe('formatting', () => {
 
   it('builds the hourly summary even with zero distraction (FR-21)', () => {
     const h = buildHourly(bucket({ 'github.com': { min: 40, cat: 'work' } }));
-    expect(h.title).toBe('Last hour: 40m active');
-    expect(h.message).toBe('Distracting 0m, Work 40m, Neutral 0m\ngithub.com 40m');
+    expect(h?.title).toBe('Last hour: 40m active');
+    expect(h?.message).toBe('Distracting 0m, Work 40m, Neutral 0m\ngithub.com 40m');
+  });
+
+  it('skips the hourly summary when the hour has less than 1 minute active', () => {
+    expect(buildHourly(emptyBucket())).toBeNull();
+    const b = emptyBucket();
+    b.active = 50_000;
+    expect(buildHourly(b)).toBeNull();
   });
 });

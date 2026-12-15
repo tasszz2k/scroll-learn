@@ -164,13 +164,15 @@ export async function handleCheckinAlarm(): Promise<void> {
       await windowBucket(end - 60 * MINUTE_MS, end),
       await windowTitles(settings, end - 60 * MINUTE_MS, end),
     );
-    await notify(`${HOURLY_PREFIX}${end - 60 * MINUTE_MS}-${end}`, {
-      type: 'basic',
-      iconUrl: iconUrl(),
-      title: h.title,
-      message: h.message,
-      priority: 0,
-    }).catch(error => recordResult({ at: end, outcome: 'error', detail: String(error) }));
+    if (h) {
+      await notify(`${HOURLY_PREFIX}${end - 60 * MINUTE_MS}-${end}`, {
+        type: 'basic',
+        iconUrl: iconUrl(),
+        title: h.title,
+        message: h.message,
+        priority: 0,
+      }).catch(error => recordResult({ at: end, outcome: 'error', detail: String(error) }));
+    }
   }
 }
 

@@ -105,6 +105,8 @@ Rules:
 - For cloze cards, write the cloze marker inline in the front text using the syntax {{answer}}.
 - For mcq-single, list options separated by " | " and put the 0-based index of the correct option in "correct".
 - For text cards, list one or two acceptable answers in "canonicalAnswers" separated by " | ".
+- "backExtra" is REQUIRED on every card that teaches a real learnable item. It is a reveal-only panel shown after the learner answers: lead with the headword in **bold** plus part of speech, a clear meaning, and a natural example. Markdown-lite only: blank line = paragraph break, "* " = bullet, **word** = bold.
+- For VOCABULARY cards (a word, phrasal verb, or collocation), backExtra MUST also contain a "Synonyms:" block with 2 to 4 bullets. Each bullet is a synonym or near-synonym with a short nuance note (register, strength, context). If there is no real synonym, write "Synonyms: none common" and name the closest related word.
 - Quote any field that contains a comma or newline. Use straight ASCII quotes only.
 - Do not output any extra commentary or text outside the CSV.`;
 }

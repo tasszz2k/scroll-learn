@@ -99,6 +99,16 @@ export async function getHighlightsForDoc(docId: string): Promise<StoredHighligh
   }
 }
 
+// Every highlight of every document, for the backup export.
+export async function getAllHighlights(): Promise<StoredHighlight[]> {
+  if (!indexedDbAvailable()) return [];
+  try {
+    return await withStore<StoredHighlight[]>('readonly', store => reqAsPromise(store.getAll()));
+  } catch {
+    return [];
+  }
+}
+
 export async function putHighlight(hl: StoredHighlight): Promise<void> {
   if (!indexedDbAvailable()) return;
   try {
