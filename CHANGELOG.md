@@ -4,6 +4,13 @@ All notable changes to ScrollLearn will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.30.1](https://github.com/tasszz2k/scroll-learn/compare/v1.30.0...v1.30.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **markdown:** render literal backslash-n as newline in backExtra ([b0ac383](https://github.com/tasszz2k/scroll-learn/commit/b0ac38393fcfd440c5d2fbc68464bb80ba9570dc))
+
 ## [1.30.0](https://github.com/tasszz2k/scroll-learn/compare/v1.29.0...v1.30.0) (2026-12-11)
 
 
