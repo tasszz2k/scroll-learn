@@ -4,6 +4,13 @@ All notable changes to ScrollLearn will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.31.0](https://github.com/tasszz2k/scroll-learn/compare/v1.30.1...v1.31.0) (2026-12-15)
+
+
+### Features
+
+* add synonyms to vocab prompts, backup export and focus check-in tweaks ([5f9c7c5](https://github.com/tasszz2k/scroll-learn/commit/5f9c7c562e8da4449951edeea93f64c1c0d3c149))
+
 ## [1.30.1](https://github.com/tasszz2k/scroll-learn/compare/v1.30.0...v1.30.1) (2026-12-15)
 
 
