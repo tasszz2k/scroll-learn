@@ -85,7 +85,13 @@ function parseInline(text: string): InlineRun[] {
 }
 
 export function parseBackExtra(text: string): BackExtraBlock[] {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  // Some imports (AI output pasted as CSV or JSON strings) store the two
+  // characters `\` + `n` instead of a real newline. Fix it at read time so
+  // cards already saved render correctly too.
+  const lines = text
+    .replace(/\\r\\n|\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
   const blocks: BackExtraBlock[] = [];
 
   let i = 0;
