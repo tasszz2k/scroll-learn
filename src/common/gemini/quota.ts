@@ -98,55 +98,85 @@ function rollEntry(entry: ModelUsageEntry | undefined, now: number): ModelUsageE
   return next;
 }
 
-async function readUsage(): Promise<GeminiApiUsage> {
+// Google applies the free quota per project, so each API key has its own
+// counters. Storage is keyed by a hash of the key (never the key itself).
+export type GeminiUsageByKey = Record<string, GeminiApiUsage>;
+
+async function readUsage(): Promise<GeminiUsageByKey> {
   if (typeof chrome === 'undefined' || !chrome.storage?.local) return {};
   const stored = await chrome.storage.local.get(STORAGE_KEYS.GEMINI_API_USAGE);
   const raw = stored[STORAGE_KEYS.GEMINI_API_USAGE] as unknown;
   if (!raw || typeof raw !== 'object') return {};
-  return raw as GeminiApiUsage;
+  const out: GeminiUsageByKey = {};
+  for (const [keyId, value] of Object.entries(raw as Record<string, unknown>)) {
+    // Older versions stored one counter per model with no key level. A model
+    // counter has a dayBucket; a key level never does. Drop the old shape:
+    // the counters restart and a 429 still sets a cooldown.
+    if (!value || typeof value !== 'object' || 'dayBucket' in value) continue;
+    out[keyId] = value as GeminiApiUsage;
+  }
+  return out;
 }
 
-async function writeUsage(usage: GeminiApiUsage): Promise<void> {
-  if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
-  await chrome.storage.local.set({ [STORAGE_KEYS.GEMINI_API_USAGE]: usage });
+// Read-modify-write calls chain through one promise, so two AI requests that
+// finish together (the quality filter runs several) cannot overwrite each
+// other's counter.
+let writeQueue: Promise<void> = Promise.resolve();
+
+function updateUsage(change: (usage: GeminiUsageByKey) => void): Promise<void> {
+  const run = writeQueue.then(async () => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+    const usage = await readUsage();
+    change(usage);
+    await chrome.storage.local.set({ [STORAGE_KEYS.GEMINI_API_USAGE]: usage });
+  });
+  writeQueue = run.catch(() => undefined);
+  return run;
 }
 
 // Public read used by the Settings panel "API usage today" tile. Rolls stale
 // buckets forward so the displayed dayCount is always correct.
-export async function getUsage(now: number = Date.now()): Promise<GeminiApiUsage> {
+export async function getUsageByKey(now: number = Date.now()): Promise<GeminiUsageByKey> {
   const raw = await readUsage();
-  const out: GeminiApiUsage = {};
-  for (const id of Object.keys(MODEL_QUOTAS) as GeminiApiModelId[]) {
-    out[id] = rollEntry(raw[id], now);
+  const out: GeminiUsageByKey = {};
+  for (const [keyId, models] of Object.entries(raw)) {
+    const rolled: GeminiApiUsage = {};
+    for (const id of Object.keys(MODEL_QUOTAS) as GeminiApiModelId[]) {
+      rolled[id] = rollEntry(models[id], now);
+    }
+    out[keyId] = rolled;
   }
   return out;
 }
 
 // Increment counters after a successful API call. Called by the router on a
 // 200 response (before parsing) so a parse failure doesn't double-count.
-export async function recordSuccess(model: GeminiApiModelId, now: number = Date.now()): Promise<void> {
-  const raw = await readUsage();
-  const entry = rollEntry(raw[model], now);
-  entry.dayCount += 1;
-  entry.minuteCount += 1;
-  raw[model] = entry;
-  await writeUsage(raw);
+export async function recordSuccess(keyId: string, model: GeminiApiModelId, now: number = Date.now()): Promise<void> {
+  await updateUsage(usage => {
+    const models = (usage[keyId] ??= {});
+    const entry = rollEntry(models[model], now);
+    entry.dayCount += 1;
+    entry.minuteCount += 1;
+    models[model] = entry;
+  });
 }
 
-// Mark a model as rate-limited until either the server-supplied retryDelay
-// elapses or a default 65s window. The 65s default is intentionally just over
-// one minute so an RPM bounce always clears by the next bucket roll.
+// Mark one (key, model) pair as rate-limited until either the
+// server-supplied retryDelay elapses or a default 65s window. The 65s
+// default is intentionally just over one minute so an RPM bounce always
+// clears by the next bucket roll.
 export async function markRateLimited(
+  keyId: string,
   model: GeminiApiModelId,
   retryDelayMs?: number,
   now: number = Date.now(),
 ): Promise<void> {
-  const raw = await readUsage();
-  const entry = rollEntry(raw[model], now);
-  const cooldownMs = Math.max(retryDelayMs ?? 0, 65_000);
-  entry.cooldownUntil = now + cooldownMs;
-  raw[model] = entry;
-  await writeUsage(raw);
+  await updateUsage(usage => {
+    const models = (usage[keyId] ??= {});
+    const entry = rollEntry(models[model], now);
+    entry.cooldownUntil = now + Math.max(retryDelayMs ?? 0, 65_000);
+    models[model] = entry;
+  });
 }
 
 // True if the model is below its RPM and RPD ceilings AND not currently in
@@ -192,12 +222,46 @@ export function pickModelFromUsage(
   return hasCapacity(effective, entry, now) ? effective : null;
 }
 
-// Async wrapper used by the router. Reads storage once per call.
-export async function pickModel(
+export interface KeyedPick {
+  model: GeminiApiModelId;
+  keyId: string;
+}
+
+// Same rules as pickModelFromUsage, with the keys as a second axis. Model
+// first, key second: the model order is the quality choice, and a key only
+// decides which project pays for it. Among keys with room, the one with the
+// fewest calls today goes first, so the keys wear down evenly and a retry
+// after a 429 lands on a fresh one.
+export function pickModelAndKey(
   preferred: GeminiModelChoice,
   strategy: GeminiAutoStrategy,
+  usageByKey: GeminiUsageByKey,
+  keyIds: readonly string[],
   now: number = Date.now(),
-): Promise<GeminiApiModelId | null> {
-  const usage = await readUsage();
-  return pickModelFromUsage(preferred, strategy, usage, now);
+): KeyedPick | null {
+  const known = preferred === 'auto' || (preferred in MODEL_QUOTAS);
+  const effective: GeminiModelChoice = known ? preferred : 'auto';
+  const candidates: ReadonlyArray<GeminiApiModelId> =
+    effective === 'auto' ? AUTO_ORDER[strategy] : [effective as GeminiApiModelId];
+
+  for (const model of candidates) {
+    let best: { keyId: string; dayCount: number } | null = null;
+    for (const keyId of keyIds) {
+      const entry = rollEntry(usageByKey[keyId]?.[model], now);
+      if (!hasCapacity(model, entry, now)) continue;
+      if (!best || entry.dayCount < best.dayCount) best = { keyId, dayCount: entry.dayCount };
+    }
+    if (best) return { model, keyId: best.keyId };
+  }
+  return null;
+}
+
+// Async wrapper used by the router. Reads storage once per call.
+export async function pickKeyedModel(
+  preferred: GeminiModelChoice,
+  strategy: GeminiAutoStrategy,
+  keyIds: readonly string[],
+  now: number = Date.now(),
+): Promise<KeyedPick | null> {
+  return pickModelAndKey(preferred, strategy, await readUsage(), keyIds, now);
 }

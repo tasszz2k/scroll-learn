@@ -51,6 +51,10 @@ export async function deletePronCheckHistoryFor(scriptId: string): Promise<void>
   await writeAll(map);
 }
 
+export async function clearAllPronCheckHistory(): Promise<void> {
+  await writeAll({});
+}
+
 // Flat list of every saved run across every script, sorted oldest-first by
 // createdAt so aggregate helpers (top problem words/phonemes) treat the most
 // recent global occurrence as the recency tiebreak.

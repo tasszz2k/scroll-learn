@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:dev": "tsc -b && vite build --mode development",
     "build:watch": "vite build --watch --mode development",
     "lint": "eslint .",
     "preview": "vite preview",
@@ -33,6 +34,7 @@
     "kokoro-js": "^1.2.1",
     "marked": "^18.0.2",
     "pdfjs-dist": "^6.1.200",
+    "pronunciada": "1.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tesseract.js": "^7.0.0",

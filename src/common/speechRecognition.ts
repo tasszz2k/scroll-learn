@@ -70,6 +70,14 @@ export function isRecognitionSupported(): boolean {
 export interface RecognizeResult {
   transcript: string;
   confidence: number;
+  // Every alternative the engine offered, best first. Short words are often
+  // heard as a near word, so graders should look at all of them.
+  alternatives: RecognizeAlternative[];
+}
+
+export interface RecognizeAlternative {
+  transcript: string;
+  confidence: number;
 }
 
 export interface RecognizeError extends Error {
@@ -86,6 +94,8 @@ export interface RecognizeOnceOptions {
   lang?: string;                          // Default 'en-US'
   onPartial?: (transcript: string) => void;
   onStart?: () => void;
+  // Hard stop. Chrome can wait several seconds on silence before it gives up.
+  maxMs?: number;                         // Default 7000
 }
 
 let activeInstance: SpeechRecognitionInstance | null = null;
@@ -116,14 +126,20 @@ export function recognizeOnce(opts: RecognizeOnceOptions = {}): Promise<Recogniz
     rec.lang = opts.lang ?? 'en-US';
     rec.continuous = false;
     rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    rec.maxAlternatives = 10;
 
     let bestFinal: SpeechRecognitionAlternative | null = null;
+    let finalAlternatives: RecognizeAlternative[] = [];
+    // Chrome often ends a one-word session with interim text only. Keep the
+    // last interim so a short word is not reported as "no speech".
+    let lastInterim = '';
     let settled = false;
+    let maxTimer: number | null = null;
 
     const finish = (result: RecognizeResult | null, err: RecognizeError | null) => {
       if (settled) return;
       settled = true;
+      if (maxTimer !== null) window.clearTimeout(maxTimer);
       if (activeInstance === rec) activeInstance = null;
       try { rec.stop(); } catch { /* ignore */ }
       if (err) reject(err);
@@ -153,14 +169,23 @@ export function recognizeOnce(opts: RecognizeOnceOptions = {}): Promise<Recogniz
           }
           if (best && (!bestFinal || (best.confidence ?? 0) > (bestFinal.confidence ?? 0))) {
             bestFinal = best;
+            const all: RecognizeAlternative[] = [];
+            for (let j = 0; j < r.length; j++) {
+              all.push({ transcript: r[j].transcript.trim(), confidence: r[j].confidence ?? 0 });
+            }
+            finalAlternatives = all.sort((a, b) => b.confidence - a.confidence);
           }
         } else if (opts.onPartial) {
           // Surface the first alternative of the interim result so the UI can
           // show the live transcript.
           const partial = r[0]?.transcript ?? '';
           if (partial) {
+            lastInterim = partial.trim();
             try { opts.onPartial(partial); } catch { /* ignore */ }
           }
+        } else {
+          const partial = r[0]?.transcript ?? '';
+          if (partial) lastInterim = partial.trim();
         }
       }
     };
@@ -180,13 +205,29 @@ export function recognizeOnce(opts: RecognizeOnceOptions = {}): Promise<Recogniz
     rec.onend = () => {
       if (settled) return;
       if (bestFinal) {
-        finish({ transcript: bestFinal.transcript.trim(), confidence: bestFinal.confidence ?? 0 }, null);
+        const top = (bestFinal as SpeechRecognitionAlternative);
+        finish(
+          {
+            transcript: top.transcript.trim(),
+            confidence: top.confidence ?? 0,
+            alternatives: finalAlternatives.length
+              ? finalAlternatives
+              : [{ transcript: top.transcript.trim(), confidence: top.confidence ?? 0 }],
+          },
+          null,
+        );
+      } else if (lastInterim) {
+        finish({ transcript: lastInterim, confidence: 0, alternatives: [{ transcript: lastInterim, confidence: 0 }] }, null);
       } else {
         finish(null, makeError('no-speech', 'No speech detected.'));
       }
     };
 
     activeInstance = rec;
+    maxTimer = window.setTimeout(() => {
+      // stop() makes Chrome deliver what it has, then onend settles the promise.
+      try { rec.stop(); } catch { /* ignore */ }
+    }, opts.maxMs ?? 7000);
     try {
       rec.start();
     } catch (err) {

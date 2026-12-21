@@ -2,6 +2,7 @@ import { build, defineConfig, type Plugin, type Rollup } from 'vite';
 import react from '@vitejs/plugin-react';
 import { crx, type CrxPlugin } from '@crxjs/vite-plugin';
 import { basename, resolve } from 'path';
+import { mkdirSync, writeFileSync } from 'fs';
 import manifest from './manifest.json';
 
 // The page-world tap runs as a classic script, where top-level declarations
@@ -75,7 +76,21 @@ async function bundleContentScript(entry: string): Promise<string> {
   return files[0].code;
 }
 
-export default defineConfig(({ command }) => {
+// Writes a fresh stamp after every development-mode build (watch or not).
+// The background service worker polls it and reloads the extension.
+function devReloadStamp(): Plugin {
+  return {
+    name: 'scrolllearn-dev-reload',
+    apply: 'build',
+    enforce: 'post',
+    closeBundle() {
+      mkdirSync(resolve(__dirname, 'dist'), { recursive: true });
+      writeFileSync(resolve(__dirname, 'dist/dev-reload.json'), JSON.stringify({ stamp: Date.now() }));
+    },
+  };
+}
+
+export default defineConfig(({ command, mode }) => {
   const { content_scripts: contentScripts, ...manifestWithoutContentScripts } = manifest;
   const isBuild = command === 'build';
 
@@ -87,6 +102,7 @@ export default defineConfig(({ command }) => {
         : crx({ manifest }),
       isBuild && selfContainedContentScripts(contentScripts),
       wrapPageWorldTap(),
+      isBuild && mode === 'development' && devReloadStamp(),
     ],
     base: './',
     resolve: {
@@ -119,6 +135,9 @@ export default defineConfig(({ command }) => {
         },
       },
     },
+    // The pronunciada scorer worker is an ES module that imports the WASM glue,
+    // so it needs the es format (the default iife cannot use import.meta.url).
+    worker: { format: 'es' as const },
     server: {
       port: 5173,
       strictPort: true,

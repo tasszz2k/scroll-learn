@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   Settings as SettingsType,
   Response,
@@ -33,10 +33,22 @@ import {
   validateTitleRule,
 } from '../../common/focus/titles';
 import { newKeywordGroupId } from '../../common/storage';
-import { MODEL_QUOTAS, getUsage, type GeminiApiUsage } from '../../common/gemini/quota';
+import { SOURCE_LABELS } from '../../common/pronAudio/sources';
+import { formatApiKeys, hashApiKey, parseApiKeys } from '../../common/gemini/keys';
+import { MODEL_QUOTAS, getUsageByKey, type GeminiUsageByKey } from '../../common/gemini/quota';
+import {
+  checkAndUpdateLocalScorer,
+  downloadLocalScorer,
+  getLocalScorerStatus,
+  isLocalScorerSupported,
+  removeLocalScorer,
+  type LocalScorerStatus,
+} from '../../common/pronScorer/client';
+import { RELEASES_URL, releaseUrl } from '../../common/pronScorer/updates';
 import { parseRegexEntry, validateAllowlistEntry } from '../../common/allowlist';
 import { normalizeIgnoreEntry, validateIgnoreEntry } from '../../common/urlIgnore';
 import EditorialHeader from './EditorialHeader';
+import Select from './Select';
 import SettingsKeywordSuggest from './SettingsKeywordSuggest';
 import SettingsKeywordAutoGroup from './SettingsKeywordAutoGroup';
 import { useConfirm } from '../hooks/useConfirm';
@@ -75,15 +87,98 @@ const SUPPORTED_DOMAINS = [
 
 /* ----- Atoms ----- */
 
-function SectionHead({ num, label, count }: { num: string; label: string; count?: string }) {
+// Which blocks the learner folded. Kept in localStorage because it is a
+// per-device view preference, not data worth syncing or backing up.
+const COLLAPSED_KEY = 'scrolllearn_settings_collapsed';
+
+function readCollapsed(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function useBlockOpen(id: string): [boolean, () => void] {
+  const [open, setOpen] = useState(() => !readCollapsed().includes(id));
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      const rest = readCollapsed().filter(v => v !== id);
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next ? rest : [...rest, id]));
+    } catch {
+      // The fold still works for this visit when storage is blocked.
+    }
+  };
+  return [open, toggle];
+}
+
+function Chevron({ open }: { open: boolean }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+    <span
+      aria-hidden="true"
+      style={{
+        display: 'inline-block',
+        width: 7,
+        height: 7,
+        borderRight: '1.5px solid var(--ink-3)',
+        borderBottom: '1.5px solid var(--ink-3)',
+        transform: open ? 'rotate(45deg) translateY(-2px)' : 'rotate(-45deg)',
+        transition: 'transform 0.15s',
+        marginRight: 2,
+      }}
+    />
+  );
+}
+
+function SectionHead({
+  num, label, count, open, onToggle, controls,
+}: { num: string; label: string; count?: string; open: boolean; onToggle: () => void; controls: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-controls={controls}
+      style={{
+        display: 'flex',
+        width: '100%',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        marginBottom: 14,
+        padding: 0,
+        border: 'none',
+        background: 'transparent',
+        color: 'inherit',
+        font: 'inherit',
+        textAlign: 'left',
+        cursor: 'pointer',
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+        <Chevron open={open} />
         <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>{num}</span>
         <span className="eyebrow">{label}</span>
-      </div>
+      </span>
       {count && <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>{count}</span>}
-    </div>
+    </button>
+  );
+}
+
+// A settings block. The body stays mounted while folded (hidden), so inputs
+// and the on-device model status keep their state.
+function Section({
+  num, label, count, style, children,
+}: { num: string; label: string; count?: string; style?: React.CSSProperties; children: ReactNode }) {
+  const [open, toggle] = useBlockOpen(`section-${num}`);
+  const bodyId = `settings-block-${num}`;
+  return (
+    <section style={style}>
+      <SectionHead num={num} label={label} count={count} open={open} onToggle={toggle} controls={bodyId} />
+      <div id={bodyId} hidden={!open}>{children}</div>
+    </section>
   );
 }
 
@@ -106,6 +201,179 @@ function Row({ label, hint, last, stacked, children }: { label: string; hint: Re
         <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 3, lineHeight: 1.45 }}>{hint}</div>
       </div>
       <div style={{ display: 'flex', justifyContent: stacked ? 'flex-start' : 'flex-end', minWidth: 0 }}>{children}</div>
+    </div>
+  );
+}
+
+// A folding topic inside a long card. It splits section D without renumbering
+// the section letters that the Guide and the docs refer to.
+function Group({ id, label, first, children }: { id: string; label: string; first?: boolean; children: ReactNode }) {
+  const [open, toggle] = useBlockOpen(`group-${id}`);
+  const bodyId = `settings-group-${id}`;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        className="eyebrow"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          width: '100%',
+          padding: first ? '20px 0 0' : '28px 0 0',
+          border: 'none',
+          background: 'transparent',
+          color: 'var(--ink-3)',
+          textAlign: 'left',
+          cursor: 'pointer',
+        }}
+      >
+        <Chevron open={open} />
+        {label}
+      </button>
+      <div id={bodyId} hidden={!open}>{children}</div>
+    </div>
+  );
+}
+
+const ENGINE_HINTS: Record<'local' | 'browser' | 'gemini', string> = {
+  local:
+    'Scores your voice on this computer, so no audio leaves it. Needs a one-time download of about 65 MB. Any problem falls back to the browser check.',
+  browser:
+    'Uses Chrome speech recognition. It hears the word, not the vowel, so a close sound can still pass.',
+  gemini:
+    'Sends each recorded word to Google for vowel-level feedback. Needs a Gemini API key in section A.',
+};
+
+function LocalScorerControls() {
+  const supported = isLocalScorerSupported();
+  const [status, setStatus] = useState<LocalScorerStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState<number | null>(null);
+  const [note, setNote] = useState<{ text: string; error?: boolean; href?: string } | null>(null);
+
+  const refresh = async () => {
+    try {
+      setStatus(await getLocalScorerStatus());
+    } catch {
+      setStatus(null);
+    }
+  };
+
+  useEffect(() => {
+    if (supported) void refresh();
+  }, [supported]);
+
+  // One wrapper for all three actions, so busy, progress and errors behave the same.
+  const run = async (
+    task: (onProgress: (p: { loaded: number; total: number }) => void) => Promise<string | { text: string; href: string } | null>,
+    failure: string,
+  ) => {
+    setBusy(true);
+    setNote(null);
+    setPercent(0);
+    try {
+      const text = await task(({ loaded, total }) => {
+        if (total > 0) setPercent(Math.min(100, Math.round((loaded / total) * 100)));
+      });
+      if (typeof text === 'string') setNote({ text });
+      else if (text) setNote(text);
+    } catch (err) {
+      setNote({ text: err instanceof Error && err.message ? err.message : failure, error: true });
+    } finally {
+      setBusy(false);
+      setPercent(null);
+      await refresh();
+    }
+  };
+
+  const download = () =>
+    run(async onProgress => {
+      await downloadLocalScorer(onProgress);
+      return null;
+    }, 'The download failed. Try again.');
+
+  const checkUpdate = () =>
+    run(async onProgress => {
+      const out = await checkAndUpdateLocalScorer(onProgress);
+      if (out.state === 'updated') return `Updated to model ${out.revision.slice(0, 7)}. It passed a test run.`;
+      if (out.state === 'up-to-date') {
+        if (!out.engineNewer) return { text: 'You have the latest model.', href: RELEASES_URL };
+        return {
+          text: `You have the latest model. A newer engine (${out.engineNewer}) is on npm. Update the extension to use it.`,
+          href: releaseUrl(out.engineNewer),
+        };
+      }
+      return {
+        text: `A newer scorer engine (${out.engineLatest}) is out. Update the extension to use it.`,
+        href: releaseUrl(out.engineLatest),
+      };
+    }, 'The update failed. The current model is unchanged.');
+
+  const remove = () =>
+    run(async () => {
+      await removeLocalScorer();
+      return null;
+    }, 'Could not remove the model.');
+
+  if (!supported) {
+    return (
+      <div style={{ fontSize: 13, color: 'var(--warn-deep, #b76d00)' }}>
+        This browser cannot run the on-device check. The browser speech check is used instead.
+      </div>
+    );
+  }
+
+  const downloaded = status?.downloaded === true;
+  const progress = busy && percent !== null ? ` ${percent}%` : '';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+      <div className="mono" style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+        {status === null
+          ? 'Checking...'
+          : downloaded
+            ? `Ready  /  model ${status.revision.slice(0, 7)}${status.bundledRevision ? '' : ' (updated)'}  /  engine ${status.engineVersion}  /  about ${Math.round(status.sizeMb)} MB`
+            : 'Not downloaded'}
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        {downloaded ? (
+          <>
+            <button type="button" className="btn btn-ghost" style={{ fontSize: 13 }} disabled={busy} onClick={() => { void checkUpdate(); }}>
+              {busy ? `Updating${progress}` : 'Check for update'}
+            </button>
+            <button type="button" className="btn btn-ghost" style={{ fontSize: 13 }} disabled={busy} onClick={() => { void remove(); }}>
+              Remove
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-ghost" style={{ fontSize: 13 }} disabled={busy || status === null} onClick={() => { void download(); }}>
+            {busy ? `Downloading${progress}` : 'Download'}
+          </button>
+        )}
+      </div>
+      {note && (
+        <div style={{ fontSize: 13, color: note.error ? 'var(--err, #c62828)' : 'var(--ink-2)' }}>
+          {note.text}
+          {note.href && (
+            <>
+              {' '}
+              <a href={note.href} target="_blank" rel="noopener noreferrer">
+                {note.href === RELEASES_URL ? 'Release notes' : 'See the release'}
+              </a>
+            </>
+          )}
+        </div>
+      )}
+      <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.45 }}>
+        Model by Pronunciada (ZIPA, CC BY 4.0). Code under Apache-2.0.{' '}
+        <a href="https://github.com/moglearn/pronunciada" target="_blank" rel="noopener noreferrer">
+          Source
+        </a>
+      </div>
     </div>
   );
 }
@@ -239,6 +507,72 @@ function FieldInput({ value, onChange, mono, placeholder, secret, alignLeft }: {
   );
 }
 
+// A list of secrets, one masked box each, with an Add button. The value is
+// the stored form: one secret per line (see common/gemini/keys.ts).
+function FieldSecretList({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const toRows = (v: string) => {
+    const list = parseApiKeys(v);
+    return list.length > 0 ? list : [''];
+  };
+  const [rows, setRows] = useState(() => toRows(value));
+  const [seenValue, setSeenValue] = useState(value);
+
+  // Our own changes come back as `value`, equal to the rows, so only a real
+  // outside change (another tab, a backup import) replaces the rows. That
+  // keeps an empty row that was just added.
+  if (seenValue !== value) {
+    setSeenValue(value);
+    if (value !== formatApiKeys(rows.join('\n'))) setRows(toRows(value));
+  }
+
+  const commit = (next: string[]) => {
+    const formatted = formatApiKeys(next.join('\n'));
+    if (formatted !== value) onChange(formatted);
+  };
+  const edit = (index: number, text: string) => {
+    const next = rows.map((r, i) => (i === index ? text : r));
+    setRows(next);
+    commit(next);
+  };
+  // A pasted list ("a, b" or several lines) becomes one box per key.
+  const settle = () => setRows(toRows(rows.join('\n')));
+  const remove = (index: number) => {
+    const left = rows.filter((_, i) => i !== index);
+    const next = left.length > 0 ? left : [''];
+    setRows(next);
+    commit(next);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-end' }}>
+      {rows.map((row, i) => (
+        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }} onBlur={settle}>
+          <FieldInput value={row} onChange={v => edit(i, v)} mono secret placeholder={placeholder} />
+          <button
+            type="button"
+            onClick={() => remove(i)}
+            aria-label={`Remove key ${i + 1}`}
+            title="Remove key"
+            className="btn btn-ghost"
+            style={{ padding: '4px 10px', fontSize: 16, lineHeight: 1 }}
+          >
+            &times;
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => setRows(r => [...r, ''])}
+        disabled={rows[rows.length - 1] === ''}
+        className="btn btn-ghost"
+        style={{ padding: '6px 12px', fontSize: 12 }}
+      >
+        Add key
+      </button>
+    </div>
+  );
+}
+
 function Slider({ value, label, min, max, step, onChange, format }: { value: number; label: string; min: number; max: number; step: number; onChange: (n: number) => void; format?: (n: number) => string }) {
   const display = format ? format(value) : value.toFixed(2);
   return (
@@ -308,13 +642,15 @@ function FieldTextarea({
 // Tiny read-only tile that shows per-model "X / RPD requests" for the Gemini
 // API path. Subscribes to storage.onChanged so the counters tick up in real
 // time as the dashboard's other tabs make API calls.
-function GeminiUsageDisplay() {
-  const [usage, setUsage] = useState<GeminiApiUsage>({});
+// Calls and quota are summed over the configured keys: each key is its own
+// Google project with its own daily pool.
+function GeminiUsageDisplay({ keyIds }: { keyIds: string[] }) {
+  const [usage, setUsage] = useState<GeminiUsageByKey>({});
 
   useEffect(() => {
     let cancelled = false;
     const refresh = () => {
-      void getUsage().then(u => { if (!cancelled) setUsage(u); });
+      void getUsageByKey().then(u => { if (!cancelled) setUsage(u); });
     };
     refresh();
     function onChanged(changes: { [key: string]: chrome.storage.StorageChange }, area: string) {
@@ -344,9 +680,10 @@ function GeminiUsageDisplay() {
       }}
     >
       {(Object.keys(MODEL_QUOTAS) as GeminiApiModelId[]).map(id => {
-        const used = usage[id]?.dayCount ?? 0;
+        const used = keyIds.reduce((sum, k) => sum + (usage[k]?.[id]?.dayCount ?? 0), 0);
         const quota = MODEL_QUOTAS[id];
-        const exhausted = used >= quota.rpd;
+        const limit = quota.rpd * Math.max(1, keyIds.length);
+        const exhausted = used >= limit;
         return (
           <div
             key={id}
@@ -361,7 +698,7 @@ function GeminiUsageDisplay() {
                 fontWeight: 600,
               }}
             >
-              {used} / {quota.rpd}
+              {used} / {limit}
             </span>
           </div>
         );
@@ -373,44 +710,57 @@ function GeminiUsageDisplay() {
   );
 }
 
-function StyledSelect<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
+function SourceOrderList({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const all = Object.keys(SOURCE_LABELS).filter(id => id !== 'tts');
+  const enabled = value.filter(id => all.includes(id));
+  const rows = [...enabled, ...all.filter(id => !enabled.includes(id))];
+
+  function toggle(id: string) {
+    onChange(enabled.includes(id) ? enabled.filter(x => x !== id) : [...enabled, id]);
+  }
+  function move(id: string, dir: -1 | 1) {
+    const i = enabled.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= enabled.length) return;
+    const next = [...enabled];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  }
+
+  const arrow = { width: 26, height: 26, padding: 0, fontSize: 12 } as const;
   return (
-    <div
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        padding: '0 14px',
-        border: '1px solid var(--rule-2)',
-        borderRadius: 8,
-        background: 'var(--card)',
-        minWidth: 220,
-        height: 40,
-      }}
-    >
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value as T)}
-        className="serif"
-        style={{
-          flex: 1,
-          border: 'none',
-          background: 'transparent',
-          outline: 'none',
-          fontSize: 14,
-          fontWeight: 500,
-          color: 'var(--ink)',
-          appearance: 'none',
-          WebkitAppearance: 'none',
-          MozAppearance: 'none',
-          cursor: 'pointer',
-          paddingRight: 8,
-        }}
-      >
-        {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-      <span className="mono" style={{ fontSize: 10, color: 'var(--ink-4)', pointerEvents: 'none' }}>▾</span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 420 }}>
+      {rows.map(id => {
+        const on = enabled.includes(id);
+        const i = enabled.indexOf(id);
+        return (
+          <div
+            key={id}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '6px 10px',
+              background: 'var(--card)',
+              border: '1px solid var(--rule-2)',
+              borderRadius: 8,
+              opacity: on ? 1 : 0.55,
+            }}
+          >
+            <input type="checkbox" checked={on} onChange={() => toggle(id)} aria-label={`Use ${SOURCE_LABELS[id as keyof typeof SOURCE_LABELS]}`} />
+            <span className="mono" style={{ width: 18, fontSize: 11, color: 'var(--ink-4)' }}>{on ? i + 1 : ''}</span>
+            <span style={{ flex: 1, fontSize: 13 }}>{SOURCE_LABELS[id as keyof typeof SOURCE_LABELS]}</span>
+            <button type="button" className="btn btn-ghost" style={arrow} disabled={!on || i === 0} onClick={() => move(id, -1)} aria-label="Move up" title="Move up">{'\u2191'}</button>
+            <button type="button" className="btn btn-ghost" style={arrow} disabled={!on || i === enabled.length - 1} onClick={() => move(id, 1)} aria-label="Move down" title="Move down">{'\u2193'}</button>
+          </div>
+        );
+      })}
     </div>
   );
+}
+
+function StyledSelect<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
+  return <Select<T> size="md" width={220} value={value} options={options} onChange={onChange} />;
 }
 
 function SiteToggle({ on, onClick, dim, ariaLabel }: { on: boolean; onClick: () => void; dim?: boolean; ariaLabel?: string }) {
@@ -820,12 +1170,10 @@ function FocusSection({
   );
 
   return (
-    <section style={{ marginTop: 48 }}>
-      <SectionHead
+    <Section style={{ marginTop: 48 }}
         num="H"
         label="Focus check-in"
-        count={status === 'saved' ? 'AUTO-SAVED' : status === 'saving' ? 'SAVING...' : 'LOCAL ONLY'}
-      />
+        count={status === 'saved' ? 'AUTO-SAVED' : status === 'saving' ? 'SAVING...' : 'LOCAL ONLY'}>
       <div className="card-flat" style={{ padding: '4px 28px' }}>
         <Row
           label="Track browsing focus"
@@ -1042,7 +1390,7 @@ function FocusSection({
           </button>
         </Row>
       </div>
-    </section>
+    </Section>
   );
 }
 
@@ -1352,7 +1700,7 @@ function BackupExportRow() {
         </button>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink-2)' }}>
           <input type="checkbox" checked={includeKeys} onChange={e => setIncludeKeys(e.target.checked)} />
-          Include API keys (Gemini, ElevenLabs, Kokoro)
+          Include API keys (Gemini, ElevenLabs, Kokoro, Merriam-Webster)
         </label>
       </div>
     </Row>
@@ -1383,6 +1731,8 @@ export default function Settings({ settings, onSave }: SettingsProps) {
   const noteAutoSaveSkipFirst = useRef(true);
   const [aiAutoSaveStatus, setAiAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const aiAutoSaveSkipFirst = useRef(true);
+  const geminiKeys = useMemo(() => parseApiKeys(localSettings.geminiApiKey), [localSettings.geminiApiKey]);
+  const geminiKeyIds = useMemo(() => geminiKeys.map(hashApiKey), [geminiKeys]);
   const [keywordAutoSaveStatus, setKeywordAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const keywordAutoSaveSkipFirst = useRef(true);
   // Whether the user has granted "Allow access to file URLs" (required before
@@ -2042,8 +2392,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
       </div>
 
       {/* === A · AI PROVIDER === */}
-      <section style={{ marginTop: 12 }}>
-        <SectionHead
+      <Section style={{ marginTop: 12 }}
           num="A"
           label="AI provider"
           count={
@@ -2051,22 +2400,23 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             : aiAutoSaveStatus === 'saving' ? 'SAVING...'
             : localSettings.geminiApiKey ? 'API · LIVE'
             : 'BROWSER FALLBACK'
-          }
-        />
+          }>
         <div className="card-flat" style={{ padding: '4px 28px' }}>
           <Row
-            label="Gemini API key"
+            label="Gemini API keys"
             hint={
               <>
-                Free key from <span className="mono">aistudio.google.com/app/apikey</span>. Generate quiz, Ask, Shadow scripts, and pronunciation check then call the API directly with quota-aware model rotation. Empty falls back to driving <span className="mono">gemini.google.com</span> in a popup window.
+                Free keys from <span className="mono">aistudio.google.com/app/apikey</span>. Generate quiz, Ask, Shadow scripts, and pronunciation check then call the API directly with quota-aware model rotation. Empty falls back to driving <span className="mono">gemini.google.com</span> in a popup window.
+                <span style={{ display: 'block', marginTop: 4 }}>
+                  Press Add key for each extra key. Each key needs its own Google project, because the free quota is per project. When a key reaches its limit, the next request uses another key.
+                  {geminiKeys.length > 0 && <> {geminiKeys.length === 1 ? '1 key saved.' : `${geminiKeys.length} keys saved.`}</>}
+                </span>
               </>
             }
           >
-            <FieldInput
+            <FieldSecretList
               value={localSettings.geminiApiKey}
               onChange={v => update('geminiApiKey', v)}
-              mono
-              secret
               placeholder="AIza..."
             />
           </Row>
@@ -2125,15 +2475,14 @@ export default function Settings({ settings, onSave }: SettingsProps) {
               rows={6}
             />
           </Row>
-          <Row label="API usage today" hint="Live counter of successful API calls per model. Resets at 00:00 UTC." last>
-            <GeminiUsageDisplay />
+          <Row label="API usage today" hint="Live counter of successful API calls per model, summed over all keys. Resets at 00:00 UTC." last>
+            <GeminiUsageDisplay keyIds={geminiKeyIds} />
           </Row>
         </div>
-      </section>
+      </Section>
 
       {/* === B · SITES & BLOCKING === */}
-      <section style={{ marginTop: 48 }}>
-        <SectionHead num="B" label="Sites & blocking" count={`${SUPPORTED_DOMAINS.length} SITES · ${activeSites} ACTIVE · ${blockedToday} BLOCKED TODAY`} />
+      <Section style={{ marginTop: 48 }} num="B" label="Sites & blocking" count={`${SUPPORTED_DOMAINS.length} SITES · ${activeSites} ACTIVE · ${blockedToday} BLOCKED TODAY`}>
         <div className="card-flat" style={{ borderRadius: 0 }}>
           <table className="dtable">
             <thead>
@@ -2360,19 +2709,17 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             </div>
           )}
         </div>
-      </section>
+      </Section>
 
       {/* === C · KEYWORD FILTERS === */}
-      <section style={{ marginTop: 48 }}>
-        <SectionHead
+      <Section style={{ marginTop: 48 }}
           num="C"
           label="Keyword filters"
           count={
             keywordAutoSaveStatus === 'saved' ? 'AUTO-SAVED'
             : keywordAutoSaveStatus === 'saving' ? 'SAVING...'
             : `${localSettings.keywordGroups.length} GROUPS · ${localSettings.blockedKeywords.length} KEYWORDS · ${Object.values(localSettings.keywordHits).reduce((a, b) => a + b, 0)} BLOCKED`
-          }
-        />
+          }>
         <div className="card-flat" style={{ padding: '16px 28px' }}>
           <Row label="Hide posts by keyword" hint="Hide any post on Facebook, Instagram, or YouTube whose text contains a matching word or phrase (whole-word, case-insensitive). Per-group toggles let you mute a topic without losing its keywords.">
             <ToggleControl on={localSettings.hideByKeyword} onClick={() => toggle('hideByKeyword')} ariaLabel="Hide posts by keyword" />
@@ -2555,12 +2902,12 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             </div>
           )}
         </div>
-      </section>
+      </Section>
 
       {/* === D · QUIZ BEHAVIOUR === */}
-      <section style={{ marginTop: 48 }}>
-        <SectionHead num="D" label="Quiz behaviour" count="8 SETTINGS" />
-        <div className="card-flat" style={{ padding: '4px 28px' }}>
+      <Section style={{ marginTop: 48 }} num="D" label="Quiz and speaking" count="14 SETTINGS">
+        <div className="card-flat" style={{ padding: '4px 28px 0' }}>
+          <Group id="quiz" label="Quiz" first>
           <Row label="Show after N posts" hint="Cards appear once you have scrolled past this many feed items.">
             <Stepper value={localSettings.showAfterNPosts} unit="posts" min={1} max={50} onChange={n => update('showAfterNPosts', n)} />
           </Row>
@@ -2579,6 +2926,8 @@ export default function Settings({ settings, onSave }: SettingsProps) {
           <Row label="Show keyboard hints" hint="Display a small hint row beneath each quiz card.">
             <ToggleControl on={localSettings.showKeyboardHints} onClick={() => toggle('showKeyboardHints')} ariaLabel="Keyboard hints" />
           </Row>
+          </Group>
+          <Group id="voice" label="Voice and audio">
           <Row
             label="Kokoro Local engine"
             hint={
@@ -2616,7 +2965,6 @@ export default function Settings({ settings, onSave }: SettingsProps) {
                 API key for the Shadow player's <span className="mono">ElevenLabs - API</span> engine. Free keys at <span className="mono">elevenlabs.io/app/settings/api-keys</span> include ~10k monthly credits on Flash v2.5 (cached audio replays for free). Bypasses the browser-driven path entirely.
               </>
             }
-            last
           >
             <FieldInput
               value={localSettings.elevenLabsApiKey}
@@ -2626,12 +2974,58 @@ export default function Settings({ settings, onSave }: SettingsProps) {
               placeholder="sk_..."
             />
           </Row>
+          <Row
+            label="Merriam-Webster Learner's API key"
+            hint="Free for personal use, 1,000 lookups a day. Register at dictionaryapi.com."
+          >
+            <FieldInput
+              value={localSettings.mwLearnersApiKey}
+              onChange={v => update('mwLearnersApiKey', v)}
+              mono
+              secret
+              placeholder="xxxxxxxx-xxxx-..."
+            />
+          </Row>
+          <Row
+            label="Word sound sources"
+            hint="Order the IPA lab tries recordings. The first one that has the word plays. Untick a source to skip it. The Sound dropdown can still pick any source by hand."
+            stacked
+          >
+            <SourceOrderList
+              value={localSettings.pronSourceOrder}
+              onChange={v => update('pronSourceOrder', v)}
+            />
+          </Row>
+          </Group>
+          <Group id="speaking" label="Speaking check">
+          <Row
+            label="Check engine"
+            hint={ENGINE_HINTS[localSettings.pronCheckEngine]}
+          >
+            <StyledSelect
+              value={localSettings.pronCheckEngine}
+              onChange={v => update('pronCheckEngine', v)}
+              options={[
+                { value: 'local', label: 'On-device (default)' },
+                { value: 'browser', label: 'Browser speech' },
+                { value: 'gemini', label: 'Gemini audio' },
+              ]}
+            />
+          </Row>
+          <Row
+            label="On-device model"
+            hint="Stored in this browser. The first speaking check downloads it for you."
+            stacked
+            last
+          >
+            <LocalScorerControls />
+          </Row>
+          </Group>
         </div>
-      </section>
+      </Section>
 
       {/* === E · ANSWER MATCHING === */}
-      <section style={{ marginTop: 48 }}>
-        <SectionHead num="E" label="Answer matching" count="4 SETTINGS" />
+      <Section style={{ marginTop: 48 }} num="E" label="Answer matching" count="4 SETTINGS">
         <div className="card-flat" style={{ padding: '4px 28px' }}>
           <Row label="Case sensitive" hint={'"Madrid" vs "madrid" — do they count the same?'}>
             <ToggleControl
@@ -2674,11 +3068,10 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             />
           </Row>
         </div>
-      </section>
+      </Section>
 
       {/* === F · PIPELINE === */}
-      <section style={{ marginTop: 48 }}>
-        <SectionHead num="F" label="The pipeline" />
+      <Section style={{ marginTop: 48 }} num="F" label="The pipeline">
         <div className="card-flat" style={{ padding: '24px 32px' }}>
           <pre className="ascii" style={{ margin: 0, fontSize: 12, lineHeight: 1.55 }}>
 {`scroll                  scroll
@@ -2692,11 +3085,10 @@ export default function Settings({ settings, onSave }: SettingsProps) {
  next                  graded ─▶ SM-2`}
           </pre>
         </div>
-      </section>
+      </Section>
 
       {/* === G · NOTE CAPTURE === */}
-      <section style={{ marginTop: 48 }}>
-        <SectionHead
+      <Section style={{ marginTop: 48 }}
           num="G"
           label="Note capture"
           count={
@@ -2707,8 +3099,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
                 : localSettings.noteCaptureAllSites
                   ? 'ALL SITES'
                   : `${localSettings.noteCaptureAllowlist.length} ALLOWLISTED`
-          }
-        />
+          }>
         <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: '0 0 14px', maxWidth: 720 }}>
           Selections from allowlisted sites become Notes. Auto-saved as you edit.
         </p>
@@ -2864,7 +3255,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             />
           </Row>
         </div>
-      </section>
+      </Section>
 
       {/* === H · FOCUS CHECK-IN === */}
       <FocusSection
@@ -2874,8 +3265,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
       />
 
       {/* === I · DATA === */}
-      <section style={{ marginTop: 48, marginBottom: 24 }}>
-        <SectionHead num="I" label="Data" count="EXPORT · WIPE" />
+      <Section style={{ marginTop: 48, marginBottom: 24 }} num="I" label="Data" count="EXPORT · WIPE">
         <div className="card-flat" style={{ padding: '4px 28px' }}>
           <BackupExportRow />
           <Row label="Clear" hint="Delete every card, deck, note, and setting. This cannot be undone." last>
@@ -2905,11 +3295,10 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             </button>
           </Row>
         </div>
-      </section>
+      </Section>
 
       {/* === J · ABOUT === */}
-      <section style={{ marginTop: 48, marginBottom: 48 }}>
-        <SectionHead num="J" label="About" count={`v${chrome.runtime.getManifest().version}`} />
+      <Section style={{ marginTop: 48, marginBottom: 48 }} num="J" label="About" count={`v${chrome.runtime.getManifest().version}`}>
         <div className="card-flat" style={{ padding: '4px 28px' }}>
           <Row label="Extension" hint="Name and current installed version." last>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
@@ -2922,7 +3311,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             </div>
           </Row>
         </div>
-      </section>
+      </Section>
     </div>
   );
 }

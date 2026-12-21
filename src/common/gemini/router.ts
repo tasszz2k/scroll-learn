@@ -31,7 +31,8 @@ import {
   type ApiAudio,
   type ApiHistoryTurn,
 } from './api';
-import { markRateLimited, pickModel, recordSuccess } from './quota';
+import { hashApiKey, parseApiKeys } from './keys';
+import { markRateLimited, pickKeyedModel, recordSuccess } from './quota';
 import type { GeminiApiModelId } from '../types';
 
 export interface JobAudio {
@@ -275,7 +276,7 @@ export async function runGeminiJob(
   const settings = await getSettings();
   const personalContext = (settings.geminiPersonalContext || '').trim();
 
-  const apiKey = (settings.geminiApiKey || '').trim();
+  const keys = parseApiKeys(settings.geminiApiKey);
   const preferredModel = settings.geminiPreferredModel ?? 'auto';
   const strategy = settings.geminiAutoStrategy ?? 'volume';
 
@@ -291,7 +292,7 @@ export async function runGeminiJob(
     : undefined;
 
   // ---- API path ----
-  if (apiKey) {
+  if (keys.length > 0) {
     const apiHistory: ApiHistoryTurn[] = (spec.history ?? []).map(t => ({
       role: t.role, text: t.text,
     }));
@@ -299,18 +300,27 @@ export async function runGeminiJob(
       ? { base64: spec.audio.base64, mimeType: spec.audio.mimeType }
       : undefined;
 
-    // Loop across models until one succeeds, or every plausible model is in
-    // cooldown / exhausted. Each rate_limit increment is recorded so the
-    // next pickModel skips that model.
+    const keyById = new Map(keys.map(k => [hashApiKey(k), k] as const));
+    // Keys Google rejected during this job. They are skipped for the rest of
+    // it, but not saved: the learner may fix the key while the dashboard is
+    // open.
+    const rejected = new Set<string>();
+
+    // Loop across (model, key) pairs until one succeeds, or every plausible
+    // pair is in cooldown / exhausted / rejected. Each rate_limit is
+    // recorded so the next pick skips that pair: a retry moves to another
+    // key first, then to the next model.
     let triedAnyModel = false;
     while (true) {
-      const model = await pickModel(preferredModel, strategy);
-      if (!model) {
+      const usable = [...keyById.keys()].filter(id => !rejected.has(id));
+      const pick = usable.length > 0 ? await pickKeyedModel(preferredModel, strategy, usable) : null;
+      if (!pick) {
         if (!triedAnyModel) {
           console.info('[gemini] No API model has remaining free-tier quota; using browser fallback.');
         }
         break;
       }
+      const { model, keyId } = pick;
       triedAnyModel = true;
 
       callbacks.onSource?.('api', model);
@@ -318,7 +328,7 @@ export async function runGeminiJob(
 
       const apiResult = await runGeminiApi(
         {
-          apiKey,
+          apiKey: keyById.get(keyId)!,
           model,
           prompt: spec.prompt,
           history: apiHistory.length ? apiHistory : undefined,
@@ -334,7 +344,7 @@ export async function runGeminiJob(
       );
 
       if (apiResult.ok) {
-        await recordSuccess(model);
+        await recordSuccess(keyId, model);
         callbacks.onStage?.('extracting');
         if (spec.mode === 'cards') {
           const csv = extractCsv(apiResult.text);
@@ -346,17 +356,25 @@ export async function runGeminiJob(
       }
 
       if (apiResult.code === 'rate_limit') {
-        console.warn(`[gemini] ${model} rate-limited; rotating. ${apiResult.error}`);
-        await markRateLimited(model, apiResult.retryDelayMs);
-        // Loop -- pickModel will skip this id now.
+        console.warn(`[gemini] ${model} rate-limited on key ${keyId}; rotating. ${apiResult.error}`);
+        await markRateLimited(keyId, model, apiResult.retryDelayMs);
+        // Loop -- the pick will skip this pair now.
         continue;
       }
 
-      // Auth, network, or other -- fall through to the web path. This is
-      // the safety valve that keeps the extension working when the key is
-      // bogus, the network drops, or the API returns something we can't
-      // parse. Logged loud so the learner can see WHY in DevTools instead of
-      // wondering why the browser window keeps popping up.
+      // A revoked or mistyped key fails every model the same way. With
+      // spare keys, drop it for this job and let the others answer.
+      if (apiResult.code === 'auth' && keyById.size > 1) {
+        console.warn(`[gemini] key ${keyId} rejected; trying the other keys. ${apiResult.error}`);
+        rejected.add(keyId);
+        continue;
+      }
+
+      // Auth (single key), network, or other -- fall through to the web
+      // path. This is the safety valve that keeps the extension working when
+      // the key is bogus, the network drops, or the API returns something we
+      // can't parse. Logged loud so the learner can see WHY in DevTools
+      // instead of wondering why the browser window keeps popping up.
       console.warn(`[gemini] API path failed (${apiResult.code}); falling back to browser. ${apiResult.error}`);
       callbacks.onStage?.('fallback', `Gemini API: ${apiResult.error}`);
       break;

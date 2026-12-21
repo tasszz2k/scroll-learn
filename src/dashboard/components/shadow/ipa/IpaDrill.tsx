@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { speakWordWithIpa } from '../../../../common/speak';
+import { getIpaCustomWords } from '../../../../common/storage';
+import type { IpaCustomWord } from '../../../../common/types';
 import { PHONEMES, PHONEME_BY_SYMBOL, type Phoneme } from './phonemes';
 import { useIpaProgress } from './useIpaProgress';
+import { useWordPlayer } from './useWordPlayer';
+import WordIpaLine from './WordIpaLine';
+import WordSoundNote from './WordSoundNote';
 
 interface IpaDrillProps {
   // When set, the drill scopes itself to a single phoneme until cleared. Used
@@ -10,13 +14,30 @@ interface IpaDrillProps {
   onClearFocus?: () => void;
 }
 
-interface ActiveQuestion {
-  // The phoneme being tested.
-  phoneme: Phoneme;
-  // The minimal pair currently in play.
-  pair: [string, string];
-  // 0 or 1 -- which member of the pair was actually spoken.
-  spokenIdx: number;
+type ActiveQuestion =
+  | {
+      kind: 'pair';
+      // The phoneme being tested.
+      phoneme: Phoneme;
+      // The minimal pair currently in play.
+      pair: [string, string];
+      // 0 or 1 -- which member of the pair was actually spoken.
+      spokenIdx: number;
+    }
+  | {
+      // A word the learner saved in the word checker: "which sound is it?".
+      kind: 'sort';
+      phoneme: Phoneme;
+      word: string;
+      // Two sound symbols in display order; phoneme.symbol is the right one.
+      options: [string, string];
+    };
+
+// Share of questions that use a saved word when one exists for the sound.
+const SORT_PROBABILITY = 0.3;
+
+function spokenWord(q: ActiveQuestion): string {
+  return q.kind === 'pair' ? q.pair[q.spokenIdx] : q.word;
 }
 
 // Pick a random minimal pair from the phoneme. Falls back to ['',''] if the
@@ -41,6 +62,19 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
   const [active, setActive] = useState<ActiveQuestion | null>(null);
   const [feedback, setFeedback] = useState<null | { correct: boolean; spoken: string }>(null);
   const [session, setSession] = useState<SessionState>(EMPTY_SESSION);
+  const [customWords, setCustomWords] = useState<IpaCustomWord[]>([]);
+  const player = useWordPlayer();
+  const playRef = useRef(player.play);
+  useEffect(() => { playRef.current = player.play; }, [player.play]);
+  const customRef = useRef<IpaCustomWord[]>([]);
+  useEffect(() => { customRef.current = customWords; }, [customWords]);
+  useEffect(() => {
+    let cancelled = false;
+    void getIpaCustomWords()
+      .then((w) => { if (!cancelled) setCustomWords(w); })
+      .catch(() => { /* the drill works without saved words */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Candidate phonemes: scoped to the focusPhoneme when set, otherwise all
   // phonemes that have at least one minimal pair (effectively every entry).
@@ -65,13 +99,23 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
       setActive(null);
       return;
     }
-    const pair = pickPair(phoneme);
-    const spokenIdx = Math.random() < 0.5 ? 0 : 1;
-    setActive({ phoneme, pair, spokenIdx });
+    const saved = customRef.current.filter((w) => w.symbol === symbol);
+    let next: ActiveQuestion;
+    if (saved.length > 0 && phoneme.contrastWith && Math.random() < SORT_PROBABILITY) {
+      const word = saved[Math.floor(Math.random() * saved.length)].word;
+      const options: [string, string] =
+        Math.random() < 0.5 ? [symbol, phoneme.contrastWith] : [phoneme.contrastWith, symbol];
+      next = { kind: 'sort', phoneme, word, options };
+    } else {
+      const pair = pickPair(phoneme);
+      const spokenIdx = Math.random() < 0.5 ? 0 : 1;
+      next = { kind: 'pair', phoneme, pair, spokenIdx };
+    }
+    setActive(next);
     setFeedback(null);
     // Speak after a tick so the UI mounts the question first.
     window.setTimeout(() => {
-      speakWordWithIpa(pair[spokenIdx]);
+      playRef.current(spokenWord(next));
     }, 60);
   }, [candidates]);
 
@@ -84,15 +128,18 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
 
   function repeat() {
     if (!active) return;
-    speakWordWithIpa(active.pair[active.spokenIdx]);
+    player.play(spokenWord(active));
   }
 
   function answer(idx: number) {
     if (!active || feedback) return;
-    const correct = idx === active.spokenIdx;
+    const correct =
+      active.kind === 'pair'
+        ? idx === active.spokenIdx
+        : active.options[idx] === active.phoneme.symbol;
     const phonemeSym = active.phoneme.symbol;
     recordAnswer(phonemeSym, correct);
-    setFeedback({ correct, spoken: active.pair[active.spokenIdx] });
+    setFeedback({ correct, spoken: spokenWord(active) });
     setSession(prev => {
       const slot = prev.perPhoneme[phonemeSym] ?? { correct: 0, total: 0 };
       return {
@@ -109,6 +156,11 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
     });
   }
 
+  const options: string[] = active
+    ? active.kind === 'pair'
+      ? active.pair
+      : active.options.map((sym) => `/${sym}/`)
+    : [];
   const accuracy = session.attempts > 0 ? Math.round((session.correct / session.attempts) * 100) : 0;
   const weak = getWeakPhonemes(5);
 
@@ -136,7 +188,9 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
         <div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>
           {session.attempts > 0
             ? `${session.correct}/${session.attempts} (${accuracy}%) THIS SESSION`
-            : 'PICK WHICH WORD YOU HEAR'}
+            : active?.kind === 'sort'
+              ? 'PICK THE SOUND YOU HEAR'
+              : 'PICK WHICH WORD YOU HEAR'}
           {totalAnswers > 0 && (
             <span style={{ marginLeft: 12, color: 'var(--ink-4)' }}>
               {totalAnswers} ANSWERS ALL-TIME
@@ -148,12 +202,13 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
       {active ? (
         <>
           <div style={{ display: 'flex', gap: 12, marginBottom: 14 }}>
-            {active.pair.map((word, idx) => {
-              const isAnswer = feedback != null && idx === active.spokenIdx;
-              const isWrong = feedback != null && !feedback.correct && idx !== active.spokenIdx;
+            {options.map((label, idx) => {
+              const isRight = active.kind === 'pair' ? idx === active.spokenIdx : active.options[idx] === active.phoneme.symbol;
+              const isAnswer = feedback != null && isRight;
+              const isWrong = feedback != null && !feedback.correct && !isRight;
               return (
                 <button
-                  key={`${word}-${idx}`}
+                  key={`${label}-${idx}`}
                   type="button"
                   disabled={feedback != null}
                   onClick={() => answer(idx)}
@@ -175,7 +230,7 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
                     color: feedback != null ? 'var(--ink)' : undefined,
                   }}
                 >
-                  {word}
+                  {label}
                 </button>
               );
             })}
@@ -196,9 +251,11 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
             </button>
             <span style={{ flex: 1 }} />
             <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>
-              Target: /{active.phoneme.symbol}/ · {active.phoneme.name}
+              {active.kind === 'sort' ? 'My word' : 'Target'}: /{active.phoneme.symbol}/ · {active.phoneme.name}
             </span>
           </div>
+
+          <WordSoundNote player={player} word={feedback && player.word ? player.word : spokenWord(active)} hideCheck={feedback == null} />
 
           {feedback && (
             <div
@@ -214,7 +271,10 @@ export default function IpaDrill({ focusPhoneme, onClearFocus }: IpaDrillProps) 
             >
               {feedback.correct
                 ? `Correct. The word was "${feedback.spoken}".`
-                : `Not quite. The word was "${feedback.spoken}". Listen to /${active.phoneme.symbol}/ vs the contrast and try again.`}
+                : active.kind === 'sort'
+                  ? `Not quite. "${feedback.spoken}" has /${active.phoneme.symbol}/.`
+                  : `Not quite. The word was "${feedback.spoken}". Listen to /${active.phoneme.symbol}/ vs the contrast and try again.`}
+              <WordIpaLine words={active.kind === 'pair' ? active.pair : [active.word]} onPlay={(w) => player.play(w)} />
               <div style={{ marginTop: 6, fontSize: 12, color: 'var(--ink-2)' }}>
                 {active.phoneme.mouthHint}
               </div>

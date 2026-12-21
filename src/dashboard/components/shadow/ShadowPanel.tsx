@@ -4,8 +4,9 @@ import { STORAGE_KEYS } from '../../../common/types';
 import { clearCache, listCached } from '../../../common/tts/audioCache';
 import IpaDrill from './ipa/IpaDrill';
 import IpaExplorer from './ipa/IpaExplorer';
+import IpaPath from './ipa/IpaPath';
+import WordCheck from './ipa/WordCheck';
 import IpaProgressHeader from './ipa/IpaProgressHeader';
-import { useIpaProgress } from './ipa/useIpaProgress';
 import ShadowComposer from './ShadowComposer';
 import ShadowGuide from './ShadowGuide';
 import ShadowPlayer from './ShadowPlayer';
@@ -37,6 +38,26 @@ const SECTION_HASHES: Record<Section, string> = {
   plan: '#shadow:plan',
 };
 
+const LAST_SECTION_KEY = 'scrolllearn_shadow_last_section';
+const LAST_FOUNDATION_VIEW_KEY = 'scrolllearn_shadow_foundation_view';
+
+function readSavedSection(): Section | null {
+  try {
+    const v = localStorage.getItem(LAST_SECTION_KEY);
+    return v === 'foundation' || v === 'practice' || v === 'plan' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function readSavedFoundationView(): 'path' | 'all' {
+  try {
+    return localStorage.getItem(LAST_FOUNDATION_VIEW_KEY) === 'all' ? 'all' : 'path';
+  } catch {
+    return 'path';
+  }
+}
+
 function readSectionFromHash(): Section | null {
   const h = window.location.hash;
   if (h === SECTION_HASHES.foundation) return 'foundation';
@@ -56,16 +77,11 @@ export default function ShadowPanel({ notes, enableKokoroLocal }: ShadowPanelPro
   const confirm = useConfirm();
   const [scripts, setScripts] = useState<ShadowScript[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Initial section: derive from the URL hash if present; otherwise default
-  // to 'foundation'. The visit-based switch to 'practice' (after enough drill
-  // answers + at least one script) happens in a deferred effect once data
-  // loads, but only if the hash hasn't already pinned the user's choice.
-  const [section, setSection] = useState<Section>(() => readSectionFromHash() ?? 'foundation');
+  // Initial section: the URL hash if present, else the last one the learner
+  // used, else 'foundation'. It never jumps to another section on its own.
+  const [section, setSection] = useState<Section>(() => readSectionFromHash() ?? readSavedSection() ?? 'foundation');
   const [focusPhoneme, setFocusPhoneme] = useState<string | null>(null);
-  const [autoSwitched, setAutoSwitched] = useState(false);
-  // useIpaProgress is consumed mostly for its persisted total to drive the
-  // first-time-visitor heuristic; we don't need to render off it here.
-  const { totalAnswers } = useIpaProgress();
+  const [foundationView, setFoundationView] = useState<'path' | 'all'>(readSavedFoundationView);
   // TTS audio cache stats for the practice-section footer. Refreshed when
   // the player generates new audio (signal arrives via the shared
   // chrome.storage `tts_cache_stats_dirty` flag) or on a periodic 5s tick
@@ -130,21 +146,14 @@ export default function ShadowPanel({ notes, enableKokoroLocal }: ShadowPanelPro
     };
   }, [loadScripts]);
 
-  // First-time-visitor heuristic: once the learner has practiced enough AND
-  // produced at least one script, default to Practice. We only run this once
-  // per mount, and only if the hash hasn't already pinned the section.
+  // Hash links also change the section, so persist from state, not from clicks.
   useEffect(() => {
-    if (autoSwitched) return;
-    if (readSectionFromHash()) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot mark so the heuristic stops re-running once the user has a hash
-      setAutoSwitched(true);
-      return;
-    }
-    if (totalAnswers > 30 && scripts.length > 0) {
-      setSection('practice');
-      setAutoSwitched(true);
-    }
-  }, [autoSwitched, scripts.length, totalAnswers]);
+    try { localStorage.setItem(LAST_SECTION_KEY, section); } catch { /* ignore */ }
+  }, [section]);
+
+  useEffect(() => {
+    try { localStorage.setItem(LAST_FOUNDATION_VIEW_KEY, foundationView); } catch { /* ignore */ }
+  }, [foundationView]);
 
   function switchSection(next: Section) {
     setSection(next);
@@ -185,6 +194,8 @@ export default function ShadowPanel({ notes, enableKokoroLocal }: ShadowPanelPro
 
   function handleDrillPhoneme(symbol: string) {
     setFocusPhoneme(symbol);
+    // The focused drill lives in the All sounds view.
+    setFoundationView('all');
     switchSection('foundation');
   }
 
@@ -256,13 +267,41 @@ export default function ShadowPanel({ notes, enableKokoroLocal }: ShadowPanelPro
 
           <IpaProgressHeader />
 
-          <div style={{ marginBottom: 28 }}>
-            <IpaExplorer />
+          <div style={{ display: 'flex', gap: 6, marginBottom: 16 }} role="tablist" aria-label="Foundation view">
+            {([['path', 'Path'], ['all', 'All sounds']] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={foundationView === id}
+                onClick={() => setFoundationView(id)}
+                className={foundationView === id ? 'btn btn-clay' : 'btn btn-ghost'}
+                style={{ padding: '4px 12px', fontSize: 12 }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-          <IpaDrill
-            focusPhoneme={focusPhoneme}
-            onClearFocus={() => setFocusPhoneme(null)}
-          />
+
+          {foundationView === 'path' ? (
+            <div style={{ marginBottom: 28 }}>
+              <IpaPath />
+            </div>
+          ) : (
+            <>
+              <div style={{ marginBottom: 28 }}>
+                <IpaExplorer />
+              </div>
+              <div style={{ marginBottom: 28 }}>
+                <IpaDrill
+                  focusPhoneme={focusPhoneme}
+                  onClearFocus={() => setFocusPhoneme(null)}
+                />
+              </div>
+            </>
+          )}
+
+          <WordCheck />
         </div>
       )}
 

@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { speakWordWithIpa } from '../../../../common/speak';
 import IpaDrill from './IpaDrill';
 import { getPhonemeVideo } from './phonemeVideos';
 import type { Phoneme } from './phonemes';
 import PronunciationCheck from './PronunciationCheck';
+import SpellingTab from './SpellingTab';
 import { useIpaProgress } from './useIpaProgress';
+import { useWordPlayer } from './useWordPlayer';
+import { formatIpa, useWordIpa } from './useWordIpa';
+import WordCheck from './WordCheck';
+import WordSoundNote from './WordSoundNote';
 
 interface PhonemeLabProps {
   phoneme: Phoneme;
   onClose: () => void;
+  // Tab to open first. Defaults to Watch when a video exists, else Listen.
+  initialTab?: LabTab;
 }
 
-type LabTab = 'watch' | 'listen' | 'speak';
+export type LabTab = 'watch' | 'listen' | 'spelling' | 'speak';
 
 interface MasteryBadge {
   label: string;
@@ -46,9 +52,12 @@ function masteryBadge(state: 'new' | 'practicing' | 'mastered'): MasteryBadge {
   }
 }
 
-export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
+const EXAMPLES_COLLAPSED = 5;
+
+export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabProps) {
   const { progress, recordProduction, recordPracticeToday, isMastered } = useIpaProgress();
   const entry = progress[phoneme.symbol];
+  const player = useWordPlayer();
   const masteryState: 'new' | 'practicing' | 'mastered' = isMastered(phoneme.symbol)
     ? 'mastered'
     : entry && entry.total + (entry.productionTotal ?? 0) > 0
@@ -60,7 +69,11 @@ export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
   // the user clicks around within the lab. The component is unmounted when
   // the user closes the lab, so the initial state correctly resets per open.
   const video = getPhonemeVideo(phoneme.symbol);
-  const [tab, setTab] = useState<LabTab>(video ? 'watch' : 'listen');
+  const [tab, setTab] = useState<LabTab>(initialTab ?? (video ? 'watch' : 'listen'));
+  const [playing, setPlaying] = useState(false);
+  const [showAllExamples, setShowAllExamples] = useState(false);
+  const shownExamples = showAllExamples ? phoneme.exampleWords : phoneme.exampleWords.slice(0, EXAMPLES_COLLAPSED);
+  const exampleIpa = useWordIpa(shownExamples);
 
   // Opening the lab counts as practice for the streak.
   useEffect(() => {
@@ -174,6 +187,7 @@ export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
           {([
             { id: 'watch' as LabTab, label: 'Watch' },
             { id: 'listen' as LabTab, label: 'Listen' },
+            { id: 'spelling' as LabTab, label: 'Spelling' },
             { id: 'speak' as LabTab, label: 'Speak' },
           ]).map((t) => {
             const active = tab === t.id;
@@ -220,97 +234,92 @@ export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
           <div>
             {video ? (
               <div>
-                {/* YouTube embeds in chrome-extension:// pages return
-                    Error 153 ("Video player configuration error") regardless
-                    of host or referrer policy -- the player rejects the
-                    extension origin. The "lite-youtube-embed" pattern
-                    sidesteps that by surfacing the canonical thumbnail and
-                    handing the click off to a real youtube.com tab, which
-                    plays normally. */}
-                <a
-                  href={`https://www.youtube.com/watch?v=${video.videoId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Watch the mouth-shape video for /${phoneme.symbol}/ on YouTube`}
+                {/* Lite-embed pattern: show the thumbnail first and load
+                    the player only on click. The iframe works because the
+                    background sets a Referer on YouTube embed frames from
+                    extension pages (see background/youtubeEmbed.ts). */}
+                <div
                   style={{
                     position: 'relative',
-                    display: 'block',
                     width: '100%',
                     paddingTop: '56.25%',
                     background: 'var(--paper-2, #f0eada)',
                     borderRadius: 6,
                     overflow: 'hidden',
-                    textDecoration: 'none',
-                    color: 'inherit',
                   }}
                 >
-                  <img
-                    src={`https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`}
-                    alt=""
-                    loading="lazy"
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      display: 'block',
-                    }}
-                  />
-                  {/* Play button overlay */}
-                  <div
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.35) 100%)',
-                    }}
-                  >
-                    <div
+                  {playing ? (
+                    <iframe
+                      src={`https://www.youtube-nocookie.com/embed/${video.videoId}?autoplay=1&rel=0&playsinline=1`}
+                      title={`Mouth-shape video for /${phoneme.symbol}/`}
+                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPlaying(true)}
+                      aria-label={`Play the mouth-shape video for /${phoneme.symbol}/`}
                       style={{
-                        width: 68,
-                        height: 48,
-                        borderRadius: 12,
-                        background: 'rgba(33,33,33,0.85)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
+                        position: 'absolute',
+                        inset: 0,
+                        padding: 0,
+                        border: 0,
+                        cursor: 'pointer',
+                        background: 'transparent',
                       }}
                     >
-                      <span
+                      <img
+                        src={`https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`}
+                        alt=""
+                        loading="lazy"
                         style={{
-                          width: 0,
-                          height: 0,
-                          borderTop: '10px solid transparent',
-                          borderBottom: '10px solid transparent',
-                          borderLeft: '16px solid #fff',
-                          marginLeft: 4,
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          display: 'block',
                         }}
                       />
-                    </div>
-                  </div>
-                  {/* Bottom-left badge so the user knows this is a click-through, not a broken embed */}
-                  <div
-                    className="mono"
-                    style={{
-                      position: 'absolute',
-                      left: 10,
-                      bottom: 10,
-                      padding: '3px 8px',
-                      fontSize: 10,
-                      letterSpacing: '.1em',
-                      textTransform: 'uppercase',
-                      background: 'rgba(0,0,0,0.6)',
-                      color: '#fff',
-                      borderRadius: 3,
-                    }}
-                  >
-                    Open on YouTube ↗
-                  </div>
-                </a>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.35) 100%)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 68,
+                            height: 48,
+                            borderRadius: 12,
+                            background: 'rgba(33,33,33,0.85)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 0,
+                              height: 0,
+                              borderTop: '10px solid transparent',
+                              borderBottom: '10px solid transparent',
+                              borderLeft: '16px solid #fff',
+                              marginLeft: 4,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </button>
+                  )}
+                </div>
                 <div
                   style={{
                     display: 'flex',
@@ -324,6 +333,15 @@ export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
                 >
                   <span>Source: {video.credit}</span>
                   <span style={{ flex: 1 }} />
+                  <a
+                    href={`https://www.youtube.com/watch?v=${video.videoId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-ghost"
+                    style={{ padding: '4px 10px', fontSize: 11, textDecoration: 'none', color: 'var(--ink-3)' }}
+                  >
+                    Open on YouTube ↗
+                  </a>
                   <a
                     href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
                       `BBC Learning English ${phoneme.symbol} sound pronunciation ${phoneme.name}`,
@@ -383,7 +401,7 @@ export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
             <div>
               <div className="eyebrow" style={{ marginBottom: 8 }}>Examples</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {phoneme.exampleWords.map((w) => (
+                {shownExamples.map((w) => (
                   <div
                     key={w}
                     style={{
@@ -396,10 +414,11 @@ export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
                       borderRadius: 6,
                     }}
                   >
-                    <div className="serif" style={{ fontSize: 18, color: 'var(--ink)', flex: 1 }}>{w}</div>
+                    <div className="serif" style={{ fontSize: 18, color: 'var(--ink)' }}>{w}</div>
+                    <div className="mono" style={{ fontSize: 12, color: 'var(--ink-3)', flex: 1 }}>{formatIpa(exampleIpa[w])}</div>
                     <button
                       type="button"
-                      onClick={() => speakWordWithIpa(w)}
+                      onClick={() => player.play(w)}
                       className="btn btn-ghost"
                       style={{ padding: '4px 10px', fontSize: 12 }}
                     >
@@ -408,17 +427,37 @@ export default function PhonemeLab({ phoneme, onClose }: PhonemeLabProps) {
                   </div>
                 ))}
               </div>
+              {phoneme.exampleWords.length > EXAMPLES_COLLAPSED && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllExamples((v) => !v)}
+                  className="btn btn-ghost"
+                  style={{ marginTop: 8, padding: '4px 12px', fontSize: 12 }}
+                >
+                  {showAllExamples
+                    ? 'Show less'
+                    : `Show all ${phoneme.exampleWords.length} words`}
+                </button>
+              )}
+              {player.word && <WordSoundNote player={player} word={player.word} />}
             </div>
 
             <div>
               <div className="eyebrow" style={{ marginBottom: 8 }}>Minimal-pair drill</div>
               <IpaDrill focusPhoneme={phoneme.symbol} />
             </div>
+
+            <WordCheck />
           </div>
         )}
 
+        {tab === 'spelling' && <SpellingTab phoneme={phoneme} />}
+
         {tab === 'speak' && (
-          <PronunciationCheck phoneme={phoneme} onProductionRecorded={handleProduction} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <PronunciationCheck phoneme={phoneme} onProductionRecorded={handleProduction} />
+            <WordCheck />
+          </div>
         )}
       </div>
     </div>

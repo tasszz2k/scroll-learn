@@ -355,6 +355,7 @@ function startSpeak(req: TTSSpeakRequest): SpeakLineHandle {
     if (req.onError) {
       try { req.onError(err instanceof Error ? err : new Error(message)); } catch { /* ignore */ }
     }
+    if (req.cacheOnly) return;
     state.playbackHandle = fallbackChain(PROVIDER_ID, req);
   });
 
@@ -382,6 +383,10 @@ async function runPipeline(req: TTSSpeakRequest, state: PipelineState): Promise<
   if (state.stopped) return;
   if (cached) {
     notify(req, 'done', { message: 'cache hit' });
+    if (req.cacheOnly) {
+      req.onEnd?.();
+      return;
+    }
     state.playbackHandle = playAudioBlob(cached.blob, {
       rate: req.rate,
       onEnd: req.onEnd,
@@ -443,6 +448,12 @@ async function runPipeline(req: TTSSpeakRequest, state: PipelineState): Promise<
       throw new Error('ElevenLabs API returned empty audio.');
     }
 
+    if (req.cacheOnly) {
+      await putCached(cacheKey, blob, mime, alignment);
+      notify(req, 'done');
+      req.onEnd?.();
+      return;
+    }
     void putCached(cacheKey, blob, mime, alignment);
 
     // Accurate remaining credits calc:

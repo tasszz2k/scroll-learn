@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Note, ShadowLevel } from '../../../common/types';
 import { useIpaProgress } from './ipa/useIpaProgress';
+import Select from '../Select';
 import { buildShadowPrompt } from './prompts';
 import { useShadowGen, type ShadowGenMeta } from './useShadowGen';
 
@@ -272,25 +273,23 @@ export default function ShadowComposer({ notes, onScriptCreated }: ShadowCompose
       >
         <div>
           <label className="eyebrow" style={{ display: 'block', marginBottom: 6 }}>Level</label>
-          <select
-            className="input-editorial"
+          <Select<ShadowLevel>
+            width="100%"
+            size="md"
             value={level}
-            onChange={e => setLevel(e.target.value as ShadowLevel)}
-          >
-            {LEVELS.map(l => (
-              <option key={l} value={l}>{l}</option>
-            ))}
-          </select>
+            options={LEVELS.map(v => ({ value: v, label: v }))}
+            onChange={(v) => setLevel(v as ShadowLevel)}
+          />
         </div>
         <div>
           <label className="eyebrow" style={{ display: 'block', marginBottom: 6 }}>Speakers</label>
-          <select
-            className="input-editorial"
-            value={speakerCount}
-            onChange={e => setSpeakerCount(parseInt(e.target.value, 10))}
-          >
-            {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}
-          </select>
+          <Select
+            width="100%"
+            size="md"
+            value={String(speakerCount)}
+            options={[1, 2, 3, 4].map(n => ({ value: String(n), label: String(n) }))}
+            onChange={v => setSpeakerCount(parseInt(v, 10))}
+          />
         </div>
         <div>
           <label className="eyebrow" style={{ display: 'block', marginBottom: 6 }}>Duration (sec)</label>

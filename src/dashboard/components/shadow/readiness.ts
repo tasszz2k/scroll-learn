@@ -25,10 +25,13 @@ import type { ShadowScript, TTSProviderId } from '../../../common/types';
 import { getCached } from '../../../common/tts/audioCache';
 import { fetchAvailableVoices as fetchElevenLabsApiVoices } from '../../../common/tts/elevenlabsApi';
 
+// Shared with ShadowPlayer and the IPA sentence player, so one engine choice
+// and one set of voice pins applies everywhere.
+export const TTS_PROVIDER_STORAGE_KEY = 'scroll-learn:shadow-tts-provider';
 const SPEAKER_VOICE_PIN_PREFIX = 'scroll-learn:speaker-voice:';
 const KOKORO_VOICES_KEY_PREFIX = 'scroll-learn:kokoro-voices:';
 
-function loadSpeakerVoicePins(providerId: TTSProviderId): Record<string, string> {
+export function loadSpeakerVoicePins(providerId: TTSProviderId): Record<string, string> {
   try {
     const raw = localStorage.getItem(SPEAKER_VOICE_PIN_PREFIX + providerId);
     if (!raw) return {};

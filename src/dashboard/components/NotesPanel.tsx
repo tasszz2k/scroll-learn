@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Note, Settings as SettingsType, PartOfSpeech } from '../../common/types';
 import { detectVietnamese, translateMany, type TranslateLang } from '../../common/translate';
 import AiAssistTrigger from './aiAssist/AiAssistTrigger';
+import Select from './Select';
 import EditorialHeader from './EditorialHeader';
 import GeminiProgressBanner from './GeminiProgressBanner';
 import PromptGenerator from './PromptGenerator';
@@ -348,7 +349,7 @@ export default function NotesPanel({ notes, settings, onRefresh, onPendingImport
             <label className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1.5">Search</label>
             <input
               type="text"
-              className="w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm placeholder:text-surface-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-100"
+              className="input-editorial"
               value={search}
               onChange={e => { setSearch(e.target.value); resetCopyState(); }}
               placeholder="Search note text..."
@@ -356,22 +357,19 @@ export default function NotesPanel({ notes, settings, onRefresh, onPendingImport
           </div>
           <div>
             <label className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1.5">Domain</label>
-            <select
-              className="w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-100"
+            <Select
+              width="100%"
+              size="md"
               value={domainFilter}
-              onChange={e => { setDomainFilter(e.target.value); resetCopyState(); }}
-            >
-              <option value="">All domains</option>
-              {domains.map(d => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
+              options={[{ value: '', label: 'All domains' }, ...domains.map(d => ({ value: d, label: d }))]}
+              onChange={v => { setDomainFilter(v); resetCopyState(); }}
+            />
           </div>
           <div>
             <label className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1.5">From</label>
             <input
               type="date"
-              className="w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-100"
+              className="input-editorial"
               value={effectiveFromDate}
               onChange={e => { setFromDate(e.target.value); resetCopyState(); }}
             />
@@ -380,7 +378,7 @@ export default function NotesPanel({ notes, settings, onRefresh, onPendingImport
             <label className="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1.5">To</label>
             <input
               type="date"
-              className="w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-100"
+              className="input-editorial"
               value={effectiveToDate}
               onChange={e => { setToDate(e.target.value); resetCopyState(); }}
             />

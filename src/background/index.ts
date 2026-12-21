@@ -25,7 +25,9 @@ import { wordFamilyFor } from '../common/wordFamily';
 import { sm2Update, sortCardsForReview } from './scheduler';
 import { handleAiQualityReview } from './aiQualityReview';
 import { ensureFbNetworkTap } from './fbNetworkTap';
+import { ensureYouTubeEmbedReferer } from './youtubeEmbed';
 import { getMessengerThemeCss } from './messengerThemes';
+import { initDevReload } from './devReload';
 import { handleFocusAlarm, handleFocusMessage, initFocus } from './focus';
 import {
   ALARM_CHECK_UPDATE,
@@ -138,6 +140,7 @@ function initialize() {
   chrome.alarms.onAlarm.addListener(handleAlarm);
 
   initFocus();
+  initDevReload();
 
   // Run a prune sweep on startup to catch missed alarm runs
   pruneNotesNow().catch(err => console.error('[ScrollLearn] Initial note prune failed:', err));
@@ -146,6 +149,7 @@ function initialize() {
   checkForUpdate().catch(err => console.error('[ScrollLearn] Initial update check failed:', err));
 
   void ensureFbNetworkTap();
+  void ensureYouTubeEmbedReferer();
 
   console.log('[ScrollLearn] Background service worker initialized');
 }

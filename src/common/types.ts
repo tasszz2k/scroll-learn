@@ -146,6 +146,23 @@ export const DEFAULT_FOCUS_TITLE_RULES: FocusTitleRule[] = [
   { id: 'default-google-search', kind: 'title', pattern: '^.* - Google Search$', replacement: 'Google Search', enabled: true },
 ];
 
+export type IpaPlanPace = 'quick' | 'average' | 'careful';
+
+// Inputs of the IPA path finish-date planner (Foundation > Path).
+export interface IpaPlanSettings {
+  minutesPerDay: number;
+  daysPerWeek: number;
+  pace: IpaPlanPace;
+  includeSpeaking: boolean;
+}
+
+export const DEFAULT_IPA_PLAN: IpaPlanSettings = {
+  minutesPerDay: 20,
+  daysPerWeek: 5,
+  pace: 'average',
+  includeSpeaking: true,
+};
+
 export interface Settings {
   showAfterNPosts: number; // Default 5
   pauseMinutesAfterQuiz: number; // Default 0
@@ -248,6 +265,12 @@ export interface Settings {
   // monthly credits as the browser-driven path; bypassing the page makes
   // the round-trip a single POST instead of a tab-driven automation.
   elevenLabsApiKey: string;
+  // Merriam-Webster Learner's Dictionary key. Optional: when set, word audio
+  // tries the official US recording first (free tier, 1,000 lookups a day).
+  mwLearnersApiKey: string;
+  // Word audio sources in play order. A source left out is never tried by
+  // the automatic chain (the Sound dropdown can still pick it by hand).
+  pronSourceOrder: string[];
   // Whether the Shadow player exposes the in-browser 'kokoro-local' engine.
   // Disabled by default because it carries a one-time ~92 MB model download
   // and only WebGPU/WASM-capable browsers run it smoothly. When false, the
@@ -259,6 +282,18 @@ export interface Settings {
   // router prefers a direct REST call over driving gemini.google.com via the
   // content script. Empty string -> always use the browser-driven path.
   geminiApiKey: string;
+  // Speak tab grader. 'local' (default) scores the recording on this device
+  // with the Pronunciada model and falls back to the browser result on any
+  // failure. 'browser' uses Web Speech recognition only. 'gemini' sends the
+  // recorded word to Gemini for vowel-level feedback and needs an API key.
+  pronCheckEngine: 'local' | 'browser' | 'gemini';
+  // Set once by the storage migration that moved old 'browser' defaults to
+  // 'local'. After that an explicit 'browser' choice is kept.
+  pronEngineMigrated: boolean;
+  // Learning path tip banner dismissed.
+  ipaPathTipDismissed: boolean;
+  // Finish-date planner inputs for the learning path.
+  ipaPlan: IpaPlanSettings;
   // Free-form personal context sent as systemInstruction with every API call
   // (and prepended to the first turn on web fallback). Lets the tutor adapt
   // to the learner's mother tongue, level, goals, and preferred feedback style.
@@ -384,8 +419,14 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSpeakAnswer: true,
   kokoroApiToken: '',
   elevenLabsApiKey: '',
+  mwLearnersApiKey: '',
+  pronSourceOrder: ['mw', 'oxford', 'google-us', 'opendict', 'google-gb'],
   enableKokoroLocal: false,
   geminiApiKey: '',
+  pronCheckEngine: 'local',
+  pronEngineMigrated: false,
+  ipaPathTipDismissed: false,
+  ipaPlan: DEFAULT_IPA_PLAN,
   geminiPersonalContext: '',
   geminiPreferredModel: 'auto',
   geminiAutoStrategy: 'volume',
@@ -833,7 +874,32 @@ export type IpaProgress = Record<string, IpaProgressEntry>;
 // devices and the comparison is purely string-based.
 export interface IpaStudyStats {
   practiceDates: string[];
+  // Attempts per local day (YYYY-MM-DD) and sound symbol, kept for 60 days.
+  // Older saves lack this field, so readers must treat undefined as empty.
+  dailyCounts?: Record<string, Record<string, number>>;
 }
+
+// A word the learner typed in the word checker. Only words with a known US
+// IPA are saved, so the drill can sort them by sound.
+export interface IpaCustomWord {
+  word: string;          // lower case
+  ipa: string;           // US IPA without slashes
+  symbol: string;        // drill sound (stressed vowel), key in PHONEMES
+  addedAt: number;
+}
+
+
+// Local-day counter for Merriam-Webster lookups (free tier: 1,000 a day).
+export interface MwUsage {
+  date: string; // local YYYY-MM-DD
+  count: number;
+}
+
+// Credit of a cached Open Dictionary clip, keyed by `<source>|<word>`.
+export type PronAudioCredits = Record<
+  string,
+  { author?: string; license?: string; url?: string }
+>;
 
 // AI pronunciation check (Shadow practice). One run per recording.
 export interface PronCheckScores {
@@ -1202,6 +1268,11 @@ export const STORAGE_KEYS = {
   SHADOW_PRON_HISTORY: 'scrolllearn_shadow_pron_history',
   IPA_PROGRESS: 'scrolllearn_ipa_progress',
   IPA_STATS: 'scrolllearn_ipa_stats',
+  IPA_CUSTOM_WORDS: 'scrolllearn_ipa_custom_words',
+  PRON_AUDIO_CREDITS: 'scrolllearn_pron_audio_credits',
+  // Hugging Face revision of the on-device scorer model the learner updated to.
+  PRON_SCORER_REVISION: 'scrolllearn_pron_scorer_revision',
+  MW_USAGE: 'scrolllearn_mw_usage',
   NOTEBOOK_VIEW_MODE: 'scrolllearn_notebook_view_mode',
   PDF_ANNOTATION_FONT_SIZE: 'scrolllearn_pdf_annotation_font_size',
   // Per-model free-tier counters for the Gemini API path. Contents:

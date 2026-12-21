@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { speakWordWithIpa } from '../../../../common/speak';
+import { playWord } from '../../../../common/pronAudio/playWord';
 import PhonemeLab from './PhonemeLab';
 import {
   CONSONANT_GROUPS,
@@ -139,7 +139,7 @@ export default function IpaExplorer() {
     // Advance the visible word only after the utterance finishes so the card
     // shows the word being spoken throughout playback, then flips to the next
     // example for the learner to anticipate.
-    speakWordWithIpa(word, {
+    playWord(word, {
       onEnd: () => {
         setExampleIdx((prev) => {
           const cur = prev[symbol] ?? current;

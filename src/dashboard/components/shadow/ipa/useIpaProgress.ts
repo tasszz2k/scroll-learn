@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { IpaProgress, IpaProgressEntry, IpaStudyStats } from '../../../../common/types';
 import { STORAGE_KEYS } from '../../../../common/types';
+import { bumpDailyCount, symbolDailySeries, type DayCount } from './ipaStats';
 import { PHONEMES } from './phonemes';
 
 interface MasteryCounts {
@@ -23,6 +24,8 @@ interface UseIpaProgressApi {
   mastered: MasteryCounts;
   todayAttempts: number;
   isMastered: (symbol: string) => boolean;
+  // Attempts per day for one sound over the last `days` days (oldest first).
+  getDailySeries: (symbol: string, days?: number) => DayCount[];
 }
 
 const FLUSH_DEBOUNCE_MS = 300;
@@ -201,6 +204,13 @@ export function useIpaProgress(): UseIpaProgressApi {
     }, FLUSH_DEBOUNCE_MS);
   }
 
+  const bumpDaily = useCallback((symbol: string) => {
+    const next = bumpDailyCount(statsRef.current, localDateKey(new Date()), symbol);
+    statsRef.current = next;
+    setStats(next);
+    scheduleStatsFlush();
+  }, []);
+
   const recordAnswer = useCallback((phoneme: string, correct: boolean) => {
     const prev = progressRef.current[phoneme];
     const now = Date.now();
@@ -218,7 +228,8 @@ export function useIpaProgress(): UseIpaProgressApi {
     progressRef.current = updated;
     setProgress(updated);
     scheduleFlush();
-  }, []);
+    bumpDaily(phoneme);
+  }, [bumpDaily]);
 
   const recordProduction = useCallback((phoneme: string, correct: boolean) => {
     const prev = progressRef.current[phoneme];
@@ -237,14 +248,15 @@ export function useIpaProgress(): UseIpaProgressApi {
     progressRef.current = updated;
     setProgress(updated);
     scheduleFlush();
-  }, []);
+    bumpDaily(phoneme);
+  }, [bumpDaily]);
 
   const recordPracticeToday = useCallback(() => {
     const todayKey = localDateKey(new Date());
     const existing = statsRef.current.practiceDates;
     if (existing.includes(todayKey)) return;
     const next = [...existing, todayKey].slice(-MAX_PRACTICE_DATES);
-    const merged: IpaStudyStats = { practiceDates: next };
+    const merged: IpaStudyStats = { ...statsRef.current, practiceDates: next };
     statsRef.current = merged;
     setStats(merged);
     scheduleStatsFlush();
@@ -332,6 +344,13 @@ export function useIpaProgress(): UseIpaProgressApi {
     return count;
   }, [progress]);
 
+  const getDailySeries = useCallback(
+    (symbol: string, days = 7) => symbolDailySeries(statsRef.current, symbol, new Date(), days),
+    // stats is read through the ref; list it so callers re-render on change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stats],
+  );
+
   const isMasteredCb = useCallback(
     (symbol: string) => isMastered(progressRef.current[symbol]),
     [],
@@ -350,6 +369,7 @@ export function useIpaProgress(): UseIpaProgressApi {
     mastered,
     todayAttempts,
     isMastered: isMasteredCb,
+    getDailySeries,
   };
 }
 

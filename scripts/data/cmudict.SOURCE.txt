@@ -1,0 +1,8 @@
+cmudict.dict is an unmodified copy of the CMU Pronouncing Dictionary.
+Repository: https://github.com/cmusphinx/cmudict
+Pinned commit: 74790861f652b15e4ac49015a90074ad62a27690
+Path in repo: cmudict.dict
+License: see cmudict.LICENSE (BSD style, copied from the same commit).
+The source-code redistribution clause covers this file. The generated
+public/ipa/cmu-us.json is a derived binary form, so cmudict.LICENSE must ship
+with the repository.

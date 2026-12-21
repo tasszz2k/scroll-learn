@@ -14,6 +14,9 @@ import type {
   ShadowScript,
   IpaProgress,
   IpaStudyStats,
+  IpaCustomWord,
+  PronAudioCredits,
+  MwUsage,
 } from './types';
 import { STORAGE_KEYS, DEFAULT_SETTINGS, EMPTY_FEED_BUDGET, emptyAiHideStats, flattenEnabledKeywords, generateId } from './types';
 import { applyUsage, normalizeBudget } from './feedBudget';
@@ -177,8 +180,42 @@ export function migrateKeywordGroups(stored: Partial<Settings>): KeywordGroup[] 
   }];
 }
 
+// Old installs saved 'browser' only because it was the default. Move them to
+// 'local' once, then keep whatever the user picks afterwards. Pure so the
+// test can call it directly.
+export function migratePronEngine(
+  stored: Partial<Settings>,
+): { engine: Settings['pronCheckEngine']; migrated: true } | null {
+  if (stored.pronEngineMigrated === true) return null;
+  const engine = stored.pronCheckEngine;
+  return { engine: engine === undefined || engine === 'browser' ? 'local' : engine, migrated: true };
+}
+
+let pronMigrationWrite: Promise<void> | null = null;
+
+async function persistPronEngineMigration(): Promise<void> {
+  // Re-read before writing so a save that landed in between is not overwritten.
+  const fresh = await get<Partial<Settings>>(STORAGE_KEYS.SETTINGS, {});
+  const result = migratePronEngine(fresh);
+  if (!result) return;
+  await set(STORAGE_KEYS.SETTINGS, {
+    ...fresh,
+    pronCheckEngine: result.engine,
+    pronEngineMigrated: true,
+  });
+}
+
 export async function getSettings(): Promise<Settings> {
-  const settings = await get<Partial<Settings>>(STORAGE_KEYS.SETTINGS, {});
+  let settings = await get<Partial<Settings>>(STORAGE_KEYS.SETTINGS, {});
+  const pronMigration = migratePronEngine(settings);
+  if (pronMigration) {
+    settings = { ...settings, pronCheckEngine: pronMigration.engine, pronEngineMigrated: true };
+    // One shared write per page load, so parallel callers do not race.
+    pronMigrationWrite ??= persistPronEngineMigration()
+      .catch(() => { /* retried on the next read */ })
+      .finally(() => { pronMigrationWrite = null; });
+    await pronMigrationWrite;
+  }
   const keywordGroups = migrateKeywordGroups(settings);
   const merged: Settings = { ...DEFAULT_SETTINGS, ...settings, keywordGroups };
   // Always derive blockedKeywords from enabled groups so the content blocker
@@ -722,6 +759,50 @@ export async function getIpaStats(): Promise<IpaStudyStats> {
 export async function saveIpaStats(stats: IpaStudyStats): Promise<IpaStudyStats> {
   await set(STORAGE_KEYS.IPA_STATS, stats);
   return stats;
+}
+
+// Words typed in the Foundation word checker (capped so storage stays small).
+export const MAX_IPA_CUSTOM_WORDS = 200;
+
+export async function getIpaCustomWords(): Promise<IpaCustomWord[]> {
+  return get<IpaCustomWord[]>(STORAGE_KEYS.IPA_CUSTOM_WORDS, []);
+}
+
+export async function saveIpaCustomWords(words: IpaCustomWord[]): Promise<IpaCustomWord[]> {
+  const next = words.slice(0, MAX_IPA_CUSTOM_WORDS);
+  await set(STORAGE_KEYS.IPA_CUSTOM_WORDS, next);
+  return next;
+}
+
+export async function getPronAudioCredits(): Promise<PronAudioCredits> {
+  return get<PronAudioCredits>(STORAGE_KEYS.PRON_AUDIO_CREDITS, {});
+}
+
+export async function savePronAudioCredits(credits: PronAudioCredits): Promise<void> {
+  await set(STORAGE_KEYS.PRON_AUDIO_CREDITS, credits);
+}
+
+export async function getMwUsage(): Promise<MwUsage | null> {
+  return get<MwUsage | null>(STORAGE_KEYS.MW_USAGE, null);
+}
+
+export async function saveMwUsage(usage: MwUsage): Promise<void> {
+  await set(STORAGE_KEYS.MW_USAGE, usage);
+}
+
+// Revision of the on-device scorer model chosen by the learner's last update.
+// Null means the revision bundled with this build (pinned.ts).
+export async function getPronScorerRevision(): Promise<string | null> {
+  const value = await get<string | null>(STORAGE_KEYS.PRON_SCORER_REVISION, null);
+  return typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) ? value : null;
+}
+
+export async function savePronScorerRevision(revision: string | null): Promise<void> {
+  if (revision === null) {
+    await chrome.storage.local.remove(STORAGE_KEYS.PRON_SCORER_REVISION);
+    return;
+  }
+  await set(STORAGE_KEYS.PRON_SCORER_REVISION, revision);
 }
 
 // AI content-filter hide stats. The blocker posts one record_ai_hide message

@@ -1,0 +1,94 @@
+{
+  "word": "individual",
+  "entries": [
+    {
+      "word": "individual",
+      "pronunciations": [
+        {
+          "ipa": "/ɪndɪˈvɪd͡ʒʊəl/",
+          "accents": [
+            "UK"
+          ],
+          "tags": [
+            "Received-Pronunciation"
+          ],
+          "note": "yod-coalescence"
+        },
+        {
+          "ipa": "/ɪndɪˈvɪd͡ʒʊl/",
+          "accents": [
+            "UK"
+          ],
+          "tags": [
+            "Received-Pronunciation"
+          ],
+          "note": "yod-coalescence"
+        },
+        {
+          "ipa": "/ɪndɪˈvɪdjʊəl/",
+          "accents": [
+            "UK"
+          ],
+          "tags": [
+            "Received-Pronunciation"
+          ],
+          "note": "no yod-coalescence"
+        },
+        {
+          "ipa": "/ɪndɪˈvɪdjʊl/",
+          "accents": [
+            "UK"
+          ],
+          "tags": [
+            "Received-Pronunciation"
+          ],
+          "note": "no yod-coalescence"
+        },
+        {
+          "ipa": "/ˌɪndɪˈvɪd͡ʒ(u)əl/",
+          "accents": [
+            "US"
+          ],
+          "tags": [
+            "General-American"
+          ]
+        },
+        {
+          "ipa": "/ˌɪndə-/",
+          "accents": [
+            "US"
+          ],
+          "tags": [
+            "General-American"
+          ]
+        }
+      ],
+      "audio": [
+        {
+          "file": "En-us-individual.ogg",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/0/05/En-us-individual.ogg/En-us-individual.ogg.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/0/05/En-us-individual.ogg",
+          "accents": [
+            "US"
+          ],
+          "tags": [
+            "US"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:En-us-individual.ogg",
+          "license": {
+            "name": "CC BY-SA 3.0",
+            "url": "http://creativecommons.org/licenses/by-sa/3.0/"
+          },
+          "author": "Dvortygirl"
+        }
+      ]
+    }
+  ],
+  "license": {
+    "name": "CC BY-SA 4.0",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0"
+  },
+  "sourceUrls": [
+    "https://en.wiktionary.org/wiki/individual"
+  ]
+}

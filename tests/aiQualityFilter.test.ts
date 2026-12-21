@@ -66,16 +66,16 @@ function installPickerStub(initialModel: GeminiApiModelId = 'gemini-3.1-flash-li
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
   ];
-  _setPickerForTests(async () => {
+  _setPickerForTests(async (_preferred, _strategy, keyIds) => {
     const start = order.indexOf(initialModel);
     for (let i = 0; i < order.length; i++) {
       const m = order[(start + i) % order.length];
-      if (!cooldowns.has(m)) return m;
+      if (!cooldowns.has(m)) return { model: m, keyId: keyIds[0] };
     }
     return null;
   });
   _setRecordSuccessForTests(async () => { /* no-op */ });
-  _setMarkRateLimitedForTests(async (m) => { cooldowns.add(m); });
+  _setMarkRateLimitedForTests(async (_keyId, m) => { cooldowns.add(m); });
   return { cooldowns };
 }
 
@@ -370,7 +370,7 @@ describe('handleAiQualityReview', () => {
   it('records success on the picked model so the usage panel updates', async () => {
     installChromeStub('key-123');
     const recorded: GeminiApiModelId[] = [];
-    _setRecordSuccessForTests(async (m) => { recorded.push(m); });
+    _setRecordSuccessForTests(async (_keyId, m) => { recorded.push(m); });
     _setApiCallerForTests(async (): Promise<ApiResult> => ({
       ok: true,
       text: '{"hide": false}',

@@ -20,7 +20,8 @@ import type {
 } from '../common/types';
 import { STORAGE_KEYS } from '../common/types';
 import { runGeminiApi } from '../common/gemini/api';
-import { markRateLimited, pickModel, recordSuccess } from '../common/gemini/quota';
+import { hashApiKey, parseApiKeys } from '../common/gemini/keys';
+import { markRateLimited, pickKeyedModel, recordSuccess } from '../common/gemini/quota';
 import { extractJsonObjectBlock } from '../dashboard/components/keywordSuggestPrompt';
 import * as storage from '../common/storage';
 
@@ -227,12 +228,12 @@ export function _setApiCallerForTests(fn: ApiCaller | null): void {
   apiCaller = fn ?? runGeminiApi;
 }
 
-// Picker seam for tests. Production uses pickModel from quota.ts so the AI
+// Picker seam for tests. Production uses pickKeyedModel from quota.ts so the AI
 // filter shares the per-model RPD/RPM counters with every other AI surface.
-type Picker = typeof pickModel;
-let pickerImpl: Picker = pickModel;
+type Picker = typeof pickKeyedModel;
+let pickerImpl: Picker = pickKeyedModel;
 export function _setPickerForTests(fn: Picker | null): void {
-  pickerImpl = fn ?? pickModel;
+  pickerImpl = fn ?? pickKeyedModel;
 }
 
 type RecordSuccessFn = typeof recordSuccess;
@@ -248,7 +249,7 @@ export function _setMarkRateLimitedForTests(fn: MarkRateLimitedFn | null): void 
 }
 
 async function callGemini(
-  apiKey: string,
+  keys: string[],
   text: string,
   cfg: AiQualityReviewMessage['promptConfig'],
 ): Promise<{ ok: true; verdict: Verdict } | { ok: false }> {
@@ -257,19 +258,23 @@ async function callGemini(
   // Rotate through every model with remaining quota. Each 429 marks the
   // model in cooldown and the next pickerImpl call skips it, so a single
   // bounce-and-rotate clears within one loop without blocking on retry.
+  const keyById = new Map(keys.map(k => [hashApiKey(k), k] as const));
+  const rejected = new Set<string>();
   while (true) {
-    const model = await pickerImpl('auto', AI_FILTER_STRATEGY);
-    if (!model) return { ok: false };
+    const usable = [...keyById.keys()].filter(id => !rejected.has(id));
+    const pick = usable.length > 0 ? await pickerImpl('auto', AI_FILTER_STRATEGY, usable) : null;
+    if (!pick) return { ok: false };
+    const { model, keyId } = pick;
 
     const result = await apiCaller({
-      apiKey,
+      apiKey: keyById.get(keyId)!,
       model,
       prompt,
       temperature: TEMPERATURE,
     });
 
     if (result.ok) {
-      await recordSuccessImpl(model);
+      await recordSuccessImpl(keyId, model);
       const block = extractJsonObjectBlock(result.text);
       if (!block) return { ok: false };
       try {
@@ -284,7 +289,12 @@ async function callGemini(
     }
 
     if (result.code === 'rate_limit') {
-      await markRateLimitedImpl(model, result.retryDelayMs);
+      await markRateLimitedImpl(keyId, model, result.retryDelayMs);
+      continue;
+    }
+    // A bad key fails every model the same way; with spare keys, skip it.
+    if (result.code === 'auth' && keyById.size > 1) {
+      rejected.add(keyId);
       continue;
     }
     return { ok: false };
@@ -302,8 +312,8 @@ export async function handleAiQualityReview(
     await ensureCacheLoaded();
 
     const settings = await storage.getSettings();
-    const apiKey = settings.geminiApiKey?.trim();
-    if (!apiKey) {
+    const keys = parseApiKeys(settings.geminiApiKey);
+    if (keys.length === 0) {
       return { ok: true, data: { hide: false, cached: false } };
     }
 
@@ -337,7 +347,7 @@ export async function handleAiQualityReview(
     const promise: Promise<Verdict> = (async () => {
       await acquireSlot();
       try {
-        const r = await callGemini(apiKey, text, message.promptConfig);
+        const r = await callGemini(keys, text, message.promptConfig);
         if (!r.ok) return { hide: false };
         cacheSet(key, r.verdict);
         void persistCache();

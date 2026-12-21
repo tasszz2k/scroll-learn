@@ -3,8 +3,9 @@
 // overall weak points, independent of which conversation they're on.
 
 import { useEffect, useMemo, useState } from 'react';
-import { getAllPronCheckHistory } from '../../../common/shadowPronHistory';
+import { clearAllPronCheckHistory, getAllPronCheckHistory } from '../../../common/shadowPronHistory';
 import type { PronCheckRun } from '../../../common/types';
+import { useConfirm } from '../../hooks/useConfirm';
 import {
   aggregateProblemPhonemes,
   aggregateProblemWords,
@@ -30,12 +31,12 @@ function lastSeenAt(run: PronCheckRun | undefined): number | undefined {
 export default function ShadowPracticePlanSection({
   onDrillPhoneme,
 }: ShadowPracticePlanSectionProps) {
+  const confirm = useConfirm();
   const [runs, setRuns] = useState<PronCheckRun[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     void (async () => {
       const all = await getAllPronCheckHistory();
       if (!cancelled) {
@@ -74,12 +75,36 @@ export default function ShadowPracticePlanSection({
     return { problemFlags };
   }, [runs]);
 
+  async function handleReset() {
+    const ok = await confirm({
+      title: 'Reset practice plan',
+      message: `Delete all ${runs.length} saved pronunciation check${runs.length === 1 ? '' : 's'} across every script? The lists below start empty. Your scripts are kept.`,
+      confirmLabel: 'Reset plan',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    await clearAllPronCheckHistory();
+    setRuns([]);
+  }
+
   return (
     <div>
       <div style={{ marginBottom: 18 }}>
-        <h3 className="serif" style={{ fontSize: 22, fontWeight: 600, margin: '0 0 6px' }}>
-          What to drill, across every conversation.
-        </h3>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16 }}>
+          <h3 className="serif" style={{ fontSize: 22, fontWeight: 600, margin: '0 0 6px' }}>
+            What to drill, across every conversation.
+          </h3>
+          {runs.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => { void handleReset(); }}
+              style={{ fontSize: 13, flexShrink: 0 }}
+            >
+              Reset plan
+            </button>
+          )}
+        </div>
         <p style={{ color: 'var(--ink-2)', fontSize: 14, lineHeight: 1.6, maxWidth: 720, margin: 0 }}>
           Every AI pronunciation-check run on every saved script feeds this list.
           It surfaces the words and phonemes that have hurt you the most, so when you sit down to drill

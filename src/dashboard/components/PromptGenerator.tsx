@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import Select from './Select';
 
 export type PromptOutputFormat = 'simple' | 'csv' | 'json';
 export type CardTypeOption = 'text' | 'mcq-single' | 'cloze' | 'mixed';
@@ -458,54 +459,46 @@ export default function PromptGenerator({
             </div>
             <div>
               <label className="eyebrow" style={{ display: 'block', marginBottom: 6 }}>Format</label>
-              <select
-                className="input-editorial"
+              <Select<PromptOutputFormat>
+                width="100%"
+                size="md"
                 value={promptOutputFormat}
-                onChange={e => setPromptOutputFormat(e.target.value as PromptOutputFormat)}
-              >
-                <option value="csv">CSV</option>
-                <option value="simple">Simple</option>
-                <option value="json">JSON</option>
-              </select>
+                options={[{ value: 'csv', label: 'CSV' }, { value: 'simple', label: 'Simple' }, { value: 'json', label: 'JSON' }]}
+                onChange={(v) => setPromptOutputFormat(v as PromptOutputFormat)}
+              />
             </div>
             <div>
               <label className="eyebrow" style={{ display: 'block', marginBottom: 6 }}>Type</label>
-              <select
-                className="input-editorial"
+              <Select<CardTypeOption>
+                width="100%"
+                size="md"
                 value={promptCardType}
-                onChange={e => setPromptCardType(e.target.value as CardTypeOption)}
-              >
-                <option value="mixed">Mixed</option>
-                <option value="text">Text only</option>
-                <option value="mcq-single">MCQ only</option>
-                <option value="cloze">Cloze only</option>
-              </select>
+                options={[{ value: 'mixed', label: 'Mixed' }, { value: 'text', label: 'Text only' }, { value: 'mcq-single', label: 'MCQ only' }, { value: 'cloze', label: 'Cloze only' }]}
+                onChange={(v) => setPromptCardType(v as CardTypeOption)}
+              />
             </div>
             {isTranslation && (
               <>
                 <div>
                   <label className="eyebrow" style={{ display: 'block', marginBottom: 6 }}>Direction</label>
-                  <select
-                    className="input-editorial"
+                  <Select<TranslationDirection>
+                    width="100%"
+                    size="md"
                     value={direction}
-                    onChange={e => setDirection(e.target.value as TranslationDirection)}
-                  >
-                    <option value="en->vi">EN → VI</option>
-                    <option value="vi->en">VI → EN</option>
-                  </select>
+                    options={[{ value: 'en->vi', label: 'EN → VI' }, { value: 'vi->en', label: 'VI → EN' }]}
+                    onChange={(v) => setDirection(v as TranslationDirection)}
+                  />
                 </div>
                 <div>
                   <label className="eyebrow" style={{ display: 'block', marginBottom: 6 }}>EN level</label>
-                  <select
-                    className="input-editorial"
+                  <Select<CEFRLevel>
+                    width="100%"
+                    size="md"
                     value={englishLevel}
-                    onChange={e => setEnglishLevel(e.target.value as CEFRLevel)}
+                    options={CEFR_LEVELS.map(v => ({ value: v, label: v }))}
+                    onChange={(v) => setEnglishLevel(v as CEFRLevel)}
                     title={CEFR_DESCRIPTIONS[englishLevel]}
-                  >
-                    {CEFR_LEVELS.map(lvl => (
-                      <option key={lvl} value={lvl}>{lvl}</option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </>
             )}

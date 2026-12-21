@@ -1,0 +1,114 @@
+{
+  "word": "ship",
+  "entries": [
+    {
+      "word": "ship",
+      "pronunciations": [
+        {
+          "ipa": "/ˈʃɪp/",
+          "accents": [],
+          "tags": []
+        },
+        {
+          "ipa": "[ˈʃʰɪp]",
+          "accents": [],
+          "tags": []
+        }
+      ],
+      "audio": [
+        {
+          "file": "En-uk-a_ship.ogg",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c4/En-uk-a_ship.ogg/En-uk-a_ship.ogg.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/c/c4/En-uk-a_ship.ogg",
+          "accents": [
+            "UK"
+          ],
+          "tags": [
+            "UK"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:En-uk-a_ship.ogg",
+          "license": {
+            "name": "CC BY 3.0 us",
+            "url": "https://creativecommons.org/licenses/by/3.0/us/deed.en"
+          },
+          "author": "Association Shtooka, Judith Franck"
+        },
+        {
+          "file": "En-us-ship.ogg",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/a9/En-us-ship.ogg/En-us-ship.ogg.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a9/En-us-ship.ogg",
+          "accents": [
+            "US"
+          ],
+          "tags": [
+            "US"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:En-us-ship.ogg",
+          "license": {
+            "name": "CC BY-SA 3.0",
+            "url": "http://creativecommons.org/licenses/by-sa/3.0/"
+          },
+          "author": "Dvortygirl"
+        }
+      ]
+    },
+    {
+      "word": "ship",
+      "pronunciations": [
+        {
+          "ipa": "/ˈʃɪp/",
+          "accents": [],
+          "tags": []
+        },
+        {
+          "ipa": "[ˈʃʰɪp]",
+          "accents": [],
+          "tags": []
+        }
+      ],
+      "audio": [
+        {
+          "file": "En-uk-a_ship.ogg",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c4/En-uk-a_ship.ogg/En-uk-a_ship.ogg.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/c/c4/En-uk-a_ship.ogg",
+          "accents": [
+            "UK"
+          ],
+          "tags": [
+            "UK"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:En-uk-a_ship.ogg",
+          "license": {
+            "name": "CC BY 3.0 us",
+            "url": "https://creativecommons.org/licenses/by/3.0/us/deed.en"
+          },
+          "author": "Association Shtooka, Judith Franck"
+        },
+        {
+          "file": "En-us-ship.ogg",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/a9/En-us-ship.ogg/En-us-ship.ogg.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a9/En-us-ship.ogg",
+          "accents": [
+            "US"
+          ],
+          "tags": [
+            "US"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:En-us-ship.ogg",
+          "license": {
+            "name": "CC BY-SA 3.0",
+            "url": "http://creativecommons.org/licenses/by-sa/3.0/"
+          },
+          "author": "Dvortygirl"
+        }
+      ]
+    }
+  ],
+  "license": {
+    "name": "CC BY-SA 4.0",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0"
+  },
+  "sourceUrls": [
+    "https://en.wiktionary.org/wiki/ship"
+  ]
+}

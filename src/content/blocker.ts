@@ -13,6 +13,7 @@
  */
 
 import type { Settings, AiQualityReviewMessage, AiReason, Response, AiQualityReviewResultData } from '../common/types';
+import { parseApiKeys } from '../common/gemini/keys';
 import { isUrlIgnored } from '../common/urlIgnore';
 import {
   AD_SIGNAL_CONFIG,
@@ -146,7 +147,7 @@ function computeAiConfigHash(s: Settings): string {
 function isAiQualityActive(s: Settings): boolean {
   const q = s.aiQualityFilter;
   if (!q?.enabled) return false;
-  if (!s.geminiApiKey?.trim()) return false;
+  if (parseApiKeys(s.geminiApiKey).length === 0) return false;
   return (
     q.hideAiSlop ||
     q.hideSpam ||

@@ -371,10 +371,13 @@ Again: card resets, returns in 10 minutes`}</Pre>
           The Shadow tab teaches the speaking leg of language learning. The flow has two halves: an <strong>IPA foundation</strong> (a 44-phoneme primer with a minimal-pair listening drill) and a <strong>shadowing player</strong> that turns target words into a short two-speaker dialogue you play back, repeat, and imitate at native pace.
         </P>
         <List>
-          <Bullet><strong>Foundation</strong> — click any IPA cell to hear an example word; run the minimal-pair drill to lock down contrasts your ear keeps mixing up. Your weakest sounds are tracked and surfaced as practice targets.</Bullet>
+          <Bullet><strong>Foundation</strong> - opens on the <strong>Path</strong>: one node per sound, with stars, a Continue marker, a how-to and common mistakes. Switch to <em>All sounds</em> for the grid. Each sound has four tabs: Watch, Listen, Spelling (patterns, exceptions, a which-sound quiz) and Speak. Words play from human recordings (Merriam-Webster if you add a key, then Oxford, Google and Open Dictionary) with a browser-voice fallback; Open Dictionary clips show the author and license; press <em>Check on Cambridge</em> to verify a word by hand. Use <em>Try any word</em> to hear, check and save your own words. It shows one main IPA with its source (CMU, Open Dictionary or Free Dictionary) and other IPA options as chips; click a chip to copy it into the field, which you can still edit; saved words join the drill as which-sound questions. Your weakest sounds are tracked and surfaced as practice targets.</Bullet>
           <Bullet><strong>Practice</strong> — type or pull words from Bookmarks, set CEFR level / speaker count / duration, and Generate. Gemini returns a structured dialogue annotated with the IPA-tricky phonemes per line.</Bullet>
           <Bullet><strong>Player</strong> — four stages (Listen / Slow shadow / Full shadow / Blind shadow) with karaoke-style word highlighting, click-to-jump, repeat-line, and a rate slider.</Bullet>
         </List>
+        <P>
+          <strong>Speaking check.</strong> By default the Speak tab scores your voice on your own computer with the Pronunciada model. The model downloads once (about 65 MB) the first time you record, or earlier from Settings section D. Your audio stays on the device. Say <em>"I say &lt;word&gt;"</em> and you get a color for each sound. Switch to <em>Sentences</em> to practice 12 short sentences for each sound: say the whole sentence and you get a color for each word. Sentences are free practice and do not change your stats. If the on-device check cannot run, the browser speech check is used instead. Gemini audio is still available as an opt-in.
+        </P>
         <P>
           Direct links: <Code>#shadow:foundation</Code> opens the IPA primer + drill; <Code>#shadow:practice</Code> opens the composer + saved scripts + player.
         </P>
@@ -392,11 +395,12 @@ Again: card resets, returns in 10 minutes`}</Pre>
         </P>
         <H>Setting up the cloud engines.</H>
         <P>
-          Both cloud engines need a free token pasted into Settings → <strong>B · Quiz behaviour</strong>. Settings auto-save when each field loses focus.
+          Both cloud engines need a free token pasted into Settings → <strong>D · Quiz and speaking</strong>. Settings auto-save when each field loses focus.
         </P>
         <List>
           <Bullet><strong>ElevenLabs:</strong> open <Code>elevenlabs.io/app/settings/api-keys</Code>, click <strong>Create API key</strong>, copy the <Code>sk_…</Code> value, and paste it into <strong>ElevenLabs API key</strong>.</Bullet>
           <Bullet><strong>Kokoro TTS:</strong> open <Code>huggingface.co/settings/tokens</Code> (sign in or sign up — both are free), click <strong>+ Create new token</strong>, choose type <strong>Read</strong>, copy the <Code>hf_…</Code> value, and paste it into <strong>Kokoro API token</strong>.</Bullet>
+          <Bullet><strong>Merriam-Webster (optional):</strong> register a free Learner's Dictionary key at <Code>dictionaryapi.com</Code> (free for personal use, 1,000 lookups a day) and paste it into <strong>Merriam-Webster Learner's API key</strong>. Word audio then tries Merriam-Webster first. Without a key, the other sources work as before.</Bullet>
           <Bullet>In the Shadow player, click the engine pill to switch. The "isn't connected yet" banner disappears once the matching token is set; if it lingers, click another engine and back — that re-runs the readiness check.</Bullet>
         </List>
         <P>

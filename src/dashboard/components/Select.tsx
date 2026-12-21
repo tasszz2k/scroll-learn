@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -21,6 +22,8 @@ export interface SelectProps<T extends string = string> {
   /** Width of the popover. Defaults to `max(triggerWidth, 240px)`. */
   menuWidth?: number | string;
   ariaLabel?: string;
+  disabled?: boolean;
+  title?: string;
 }
 
 export default function Select<T extends string = string>({
@@ -35,9 +38,12 @@ export default function Select<T extends string = string>({
   width = 'auto',
   menuWidth,
   ariaLabel,
+  disabled,
+  title,
 }: SelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
+  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number; maxHeight: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -52,6 +58,44 @@ export default function Select<T extends string = string>({
     setOpen(false);
     triggerRef.current?.focus();
   }, []);
+
+  // The menu is portaled to <body> with fixed coordinates, because an ancestor
+  // with overflow (the scrolling page pane, a card) would clip an absolute menu.
+  // It opens below the trigger and flips above when there is no room.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const trigger = triggerRef.current;
+    const panel = panelRef.current;
+    if (!trigger || !panel) return;
+    const gap = 6;
+    const margin = 8;
+    const rect = trigger.getBoundingClientRect();
+    const h = panel.offsetHeight;
+    const w = panel.offsetWidth;
+    const below = window.innerHeight - rect.bottom - gap - margin;
+    const above = rect.top - gap - margin;
+    const placeAbove = h > below && above > below;
+    const maxHeight = Math.max(120, Math.min(h, placeAbove ? above : below));
+    const shown = Math.min(h, maxHeight);
+    const top = placeAbove ? rect.top - gap - shown : rect.bottom + gap;
+    const left = Math.max(margin, Math.min(rect.left, window.innerWidth - w - margin));
+    setPos({ top, left, minWidth: rect.width, maxHeight });
+  }, [open]);
+
+  // Fixed coordinates go stale when the page moves, so close instead of drifting.
+  useEffect(() => {
+    if (!open) return;
+    function onMove(ev: Event) {
+      if (ev.target instanceof Node && panelRef.current?.contains(ev.target)) return;
+      setOpen(false);
+    }
+    window.addEventListener('scroll', onMove, true);
+    window.addEventListener('resize', onMove);
+    return () => {
+      window.removeEventListener('scroll', onMove, true);
+      window.removeEventListener('resize', onMove);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -166,6 +210,8 @@ export default function Select<T extends string = string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
+        disabled={disabled}
+        title={title}
         onClick={onTriggerClick}
         onKeyDown={onTriggerKeyDown}
         style={{
@@ -182,7 +228,8 @@ export default function Select<T extends string = string>({
           fontSize,
           fontWeight: 500,
           fontFamily: 'inherit',
-          cursor: 'pointer',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          opacity: disabled ? 0.55 : 1,
           textAlign: 'left',
           boxShadow: open ? '0 0 0 3px var(--clay-tint)' : 'none',
           transition: 'border-color .15s, box-shadow .15s',
@@ -199,7 +246,7 @@ export default function Select<T extends string = string>({
         <Chevron open={open} />
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
           ref={panelRef}
           role="listbox"
@@ -207,12 +254,13 @@ export default function Select<T extends string = string>({
           aria-activedescendant={`select-opt-${highlight}`}
           onKeyDown={onListKeyDown}
           style={{
-            position: 'absolute',
-            zIndex: 40,
-            top: 'calc(100% + 6px)',
-            left: 0,
-            minWidth: '100%',
+            position: 'fixed',
+            zIndex: 1000,
+            top: pos?.top ?? 0,
+            left: pos?.left ?? 0,
+            minWidth: pos?.minWidth,
             width: menuWidth,
+            visibility: pos ? 'visible' : 'hidden',
             background: 'var(--card)',
             border: '1px solid var(--rule-2)',
             borderRadius: 12,
@@ -225,7 +273,7 @@ export default function Select<T extends string = string>({
           <div
             ref={listRef}
             style={{
-              maxHeight: 320,
+              maxHeight: Math.min(320, pos?.maxHeight ?? 320),
               overflowY: 'auto',
               padding: 4,
             }}
@@ -290,7 +338,8 @@ export default function Select<T extends string = string>({
               );
             })}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       <style>{`

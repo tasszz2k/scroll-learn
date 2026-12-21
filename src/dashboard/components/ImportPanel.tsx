@@ -2,6 +2,7 @@ import { Fragment, useState, useRef, useEffect, useCallback } from 'react';
 import type { Deck, Card, ParsedCard, Response } from '../../common/types';
 import { parseSimpleFormat, parseCSV, parseJSON } from '../../common/parser';
 import EditorialHeader from './EditorialHeader';
+import Select from './Select';
 import GeminiProgressBanner from './GeminiProgressBanner';
 import PromptGenerator from './PromptGenerator';
 import RenderBackExtra from './study/RenderBackExtra';
@@ -415,20 +416,15 @@ export default function ImportPanel({ decks, onImport, onCreateDeck, pendingImpo
                   placeholder="New deck name"
                 />
               ) : (
-                <select
-                  className="input-editorial"
+                <Select
+                  width="100%"
+                  size="md"
                   value={selectedDeck}
-                  onChange={e => setSelectedDeck(e.target.value)}
+                  options={decks.map(deck => ({ value: deck.id, label: deck.name }))}
+                  placeholder="No decks available"
+                  onChange={setSelectedDeck}
                   disabled={decks.length === 0}
-                >
-                  {decks.length === 0 ? (
-                    <option value="">No decks available</option>
-                  ) : (
-                    decks.map(deck => (
-                      <option key={deck.id} value={deck.id}>{deck.name}</option>
-                    ))
-                  )}
-                </select>
+                />
               )}
             </div>
           </div>

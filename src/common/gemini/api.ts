@@ -171,8 +171,11 @@ export function parseRetryDelayMs(body: unknown): number | undefined {
   return undefined;
 }
 
-function classifyHttpStatus(status: number): ApiErrorCode {
+export function classifyHttpStatus(status: number, message = ''): ApiErrorCode {
   if (status === 401 || status === 403) return 'auth';
+  // Google answers a malformed or revoked key with 400, not 401. The router
+  // needs the difference to skip that key and try the next one.
+  if (/api key not valid|API_KEY_INVALID|api key expired/i.test(message)) return 'auth';
   if (status === 429) return 'rate_limit';
   return 'other';
 }
@@ -216,10 +219,10 @@ export async function runGeminiApi(
     try { raw = await response.text(); } catch { /* ignore */ }
     let parsed: unknown = undefined;
     try { parsed = raw ? JSON.parse(raw) : undefined; } catch { /* not JSON */ }
-    const code = classifyHttpStatus(response.status);
     const message = (parsed as { error?: { message?: string } } | undefined)?.error?.message
       || raw
       || `HTTP ${response.status}`;
+    const code = classifyHttpStatus(response.status, message);
     const retryDelayMs = code === 'rate_limit' ? parseRetryDelayMs(parsed) : undefined;
     return { ok: false, code, error: message, retryDelayMs };
   }

@@ -1,0 +1,112 @@
+{
+  "word": "pull",
+  "entries": [
+    {
+      "word": "pull",
+      "pronunciations": [
+        {
+          "enpr": "po͝ol",
+          "accents": [
+            "US",
+            "UK"
+          ],
+          "tags": [
+            "General-American",
+            "Received-Pronunciation"
+          ]
+        },
+        {
+          "ipa": "/pʊl/",
+          "accents": [
+            "US",
+            "UK"
+          ],
+          "tags": [
+            "General-American",
+            "Received-Pronunciation"
+          ]
+        },
+        {
+          "ipa": "/pəl/",
+          "accents": [
+            "UK"
+          ],
+          "tags": [
+            "Central",
+            "England",
+            "Received-Pronunciation",
+            "Southern-England"
+          ]
+        },
+        {
+          "ipa": "/pʉl/",
+          "accents": [
+            "SCO"
+          ],
+          "tags": [
+            "Northern-Ireland",
+            "Scotland"
+          ]
+        },
+        {
+          "ipa": "/puːl/",
+          "accents": [],
+          "tags": [],
+          "note": "full–fool merger"
+        }
+      ],
+      "audio": [
+        {
+          "file": "En-us-pull.ogg",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/7/77/En-us-pull.ogg/En-us-pull.ogg.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/7/77/En-us-pull.ogg",
+          "accents": [
+            "US"
+          ],
+          "tags": [
+            "General-American"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:En-us-pull.ogg",
+          "license": {
+            "name": "CC BY-SA 3.0",
+            "url": "http://creativecommons.org/licenses/by-sa/3.0/"
+          },
+          "author": "Dvortygirl"
+        },
+        {
+          "file": "En-au-pull.ogg",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/5/5b/En-au-pull.ogg/En-au-pull.ogg.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/5/5b/En-au-pull.ogg",
+          "accents": [
+            "AU"
+          ],
+          "tags": [
+            "Australia"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:En-au-pull.ogg",
+          "license": {
+            "name": "CC BY-SA 4.0",
+            "url": "https://creativecommons.org/licenses/by-sa/4.0"
+          },
+          "author": "Commander Keane"
+        },
+        {
+          "file": "LL-Q7976_(mis)-Le_Rêveur0316-pull.wav",
+          "mp3Url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/2b/LL-Q7976_%28mis%29-Le_R%C3%AAveur0316-pull.wav/LL-Q7976_%28mis%29-Le_R%C3%AAveur0316-pull.wav.mp3",
+          "oggUrl": "https://upload.wikimedia.org/wikipedia/commons/transcoded/2/2b/LL-Q7976_%28mis%29-Le_R%C3%AAveur0316-pull.wav/LL-Q7976_%28mis%29-Le_R%C3%AAveur0316-pull.wav.ogg",
+          "accents": [],
+          "tags": [
+            "Pennsylvania",
+            "Western"
+          ],
+          "sourceUrl": "https://commons.wikimedia.org/wiki/File:LL-Q7976_(mis)-Le_R%C3%AAveur0316-pull.wav",
+          "license": {
+            "name": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0"
+          },
+          "author": "Speaker: Le Rêveur0316 Recorder: Le Rêveur0316"
+        }
+      ]
+    }
+  ]
+}

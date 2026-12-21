@@ -43,6 +43,10 @@ export interface TTSSpeakRequest {
   // Provider-specific credit count. ElevenLabs surfaces remaining monthly
   // quota via GET /v1/user/subscription; Kokoro is free and never reports.
   onCreditsRemaining?: (n: number) => void;
+  // Render and store the audio without playing it (preload). onEnd fires when
+  // the audio is stored or was already cached. A failure calls onError and
+  // never falls back to another engine, so nothing plays by surprise.
+  cacheOnly?: boolean;
 }
 
 export interface TTSProvider {

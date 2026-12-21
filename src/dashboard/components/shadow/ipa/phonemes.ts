@@ -3,6 +3,14 @@
 // Do NOT regenerate this from a model -- the example words and minimal pairs
 // are picked to be unambiguous and beginner-friendly.
 
+import { BATCH1_CONTENT } from './content/batch1';
+import { VOWELS_OTHER_CONTENT } from './content/vowelsOther';
+import { DIPHTHONGS_CONTENT } from './content/diphthongs';
+import { STOPS_NASALS_CONTENT } from './content/stopsNasals';
+import { FRICATIVES_AFFRICATES_CONTENT } from './content/fricativesAffricates';
+import { APPROXIMANTS_CONTENT } from './content/approximants';
+import { SENTENCES } from './content/sentences';
+
 export type PhonemeType = 'vowel' | 'consonant';
 
 export interface Phoneme {
@@ -25,9 +33,48 @@ export interface Phoneme {
   description: string;
   // Mouth-shape hint shown on hover.
   mouthHint: string;
+  // Optional content fields. They come from ./content/*.ts and are merged in
+  // below. All optional so progress keyed by `symbol` never depends on them.
+  spellingPatterns?: SpellingPattern[];
+  // Symbol of the sound this one is most often confused with. The path view
+  // and the drill use it to label contrasts.
+  contrastWith?: string;
+  howTo?: string[];
+  howToVi?: string[];
+  commonMistakes?: string[];
+  commonMistakesVi?: string[];
+  // Short sentences and phrases with this sound, for the Speak tab. They come
+  // from ./content/sentences.ts.
+  sentences?: string[];
 }
 
-export const PHONEMES: Phoneme[] = [
+export interface SpellingPattern {
+  // Letters that spell the sound, for example 'oo', 'ue', 'u_e'.
+  pattern: string;
+  examples: string[];
+  note?: string;
+  // Words that use this spelling but have another sound.
+  exceptions?: string[];
+}
+
+// Shape of one entry in ./content/*.ts. When a content entry sets
+// exampleWords or minimalPairs it REPLACES the base list, so keep any base
+// entry you want to retain.
+export type PhonemeContent = Partial<
+  Pick<
+    Phoneme,
+    | 'exampleWords'
+    | 'minimalPairs'
+    | 'spellingPatterns'
+    | 'contrastWith'
+    | 'howTo'
+    | 'howToVi'
+    | 'commonMistakes'
+    | 'commonMistakesVi'
+  >
+>;
+
+const BASE_PHONEMES: Phoneme[] = [
   // ===== VOWELS - front =====
   {
     symbol: 'iː',
@@ -486,6 +533,21 @@ export const PHONEMES: Phoneme[] = [
     mouthHint: 'Lips strongly rounded, then quickly relax into the next vowel.',
   },
 ];
+
+const CONTENT: Record<string, PhonemeContent> = {
+  ...BATCH1_CONTENT,
+  ...VOWELS_OTHER_CONTENT,
+  ...DIPHTHONGS_CONTENT,
+  ...STOPS_NASALS_CONTENT,
+  ...FRICATIVES_AFFRICATES_CONTENT,
+  ...APPROXIMANTS_CONTENT,
+};
+
+export const PHONEMES: Phoneme[] = BASE_PHONEMES.map(p => ({
+  ...p,
+  ...(CONTENT[p.symbol] ?? {}),
+  sentences: SENTENCES[p.symbol] ?? [],
+}));
 
 export const PHONEME_BY_SYMBOL: Record<string, Phoneme> = Object.fromEntries(
   PHONEMES.map(p => [p.symbol, p]),

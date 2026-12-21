@@ -37,7 +37,7 @@ export interface BackupFile {
 
 // Settings fields that hold a secret. They leave the browser only when the
 // user ticks "Include API keys".
-export const API_KEY_FIELDS = ['geminiApiKey', 'elevenLabsApiKey', 'kokoroApiToken'] as const;
+export const API_KEY_FIELDS = ['geminiApiKey', 'elevenLabsApiKey', 'kokoroApiToken', 'mwLearnersApiKey'] as const;
 
 // Per-device state that means nothing on another device: caches, quota
 // counters, updater, feed lock and focus tracker state.
@@ -50,6 +50,9 @@ export const DEVICE_LOCAL_KEYS: readonly string[] = [
   STORAGE_KEYS.FEED_BUDGET,
   STORAGE_KEYS.FOCUS_TRACKER,
   STORAGE_KEYS.FOCUS_CHECKIN,
+  STORAGE_KEYS.PRON_AUDIO_CREDITS,
+  STORAGE_KEYS.PRON_SCORER_REVISION,
+  STORAGE_KEYS.MW_USAGE,
 ];
 
 export function isBackupKvKey(key: string): boolean {
