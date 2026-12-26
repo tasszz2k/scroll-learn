@@ -4,6 +4,13 @@ All notable changes to ScrollLearn will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.32.1](https://github.com/tasszz2k/scroll-learn/compare/v1.32.0...v1.32.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* clear lint errors in deck dropdown, dialogs and word player test ([b6f5470](https://github.com/tasszz2k/scroll-learn/commit/b6f54706d68f8b874227ff3e600655efa3067810))
+
 ## [1.32.0](https://github.com/tasszz2k/scroll-learn/compare/v1.31.0...v1.32.0) (2026-12-26)
 
 
