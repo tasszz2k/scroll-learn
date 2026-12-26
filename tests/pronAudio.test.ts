@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ipaToSymbols, normalizeIpa, pickDrillSymbol } from '../src/common/pronAudio/ipa';
+import { displayIpa, ipaLabel, ipaToSymbols, normalizeIpa, pickDrillSymbol } from '../src/common/pronAudio/ipa';
 import { parseLookup } from '../src/common/pronAudio/lookup';
 import {
   NEGATIVE_TTL_MS,
   resolveWordAudio,
   type ResolveDeps,
   applySourceOrder,
+  startAfter,
 } from '../src/common/pronAudio/resolve';
 import {
   googleUrl,
@@ -32,9 +33,8 @@ describe('sources', () => {
     expect(oxfordUrl("don't")).toBeNull();
   });
   it('builds Google paths for both accents', () => {
-    expect(googleUrl('Sheep', 'us')).toMatch(/sheep--_us_1\.mp3$/);
-    expect(googleUrl('sheep', 'gb')).toMatch(/sheep--_gb_1\.mp3$/);
-    expect(googleUrl('a b', 'us')).toBeNull();
+    expect(googleUrl('Sheep')).toMatch(/sheep--_us_1\.mp3$/);
+    expect(googleUrl('a b')).toBeNull();
   });
   it('sorts US Commons audio first', () => {
     expect(sortCommonsUrls(['https://x/a-uk.mp3', 'https://x/a-us.mp3', 'https://x/a-au.mp3'])[0]).toContain('-us.');
@@ -79,6 +79,23 @@ describe('ipa', () => {
     expect(normalizeIpa('vɛri')).toBe('verɪ');
     expect(ipaToSymbols('/ɡoʊ/', SYMBOLS).map((t) => t.symbol)).toEqual(['ɡ', 'oʊ']);
     expect(ipaToSymbols('/tʃɪp/', SYMBOLS).map((t) => t.symbol)).toEqual(['tʃ', 'ɪ', 'p']);
+  });
+  it('writes screen IPA like Cambridge US', () => {
+    expect(displayIpa('ˈtu')).toBe('ˈtuː');
+    expect(displayIpa('ˈhɑt')).toBe('ˈhɑːt');
+    expect(displayIpa('ˈlɔ')).toBe('ˈlɔː');
+    expect(displayIpa('ˈbɛd')).toBe('ˈbed');
+    expect(displayIpa('ˈbɝd')).toBe('ˈbɝːd');
+    expect(displayIpa('ˈwɜːrk')).toBe('ˈwɝːk');
+    expect(displayIpa('ˈdɑktɚ')).toBe('ˈdɑːktɚ');
+    expect(displayIpa('ˈnɪɹ')).toBe('ˈnɪr');
+    expect(displayIpa('ˈɛɹ')).toBe('ˈer');
+    expect(displayIpa('ˈtʊɹ')).toBe('ˈtʊr');
+    expect(displayIpa('ˈbɑdi')).toBe('ˈbɑːdi');
+  });
+  it('labels lab symbols like Cambridge US without changing their ids', () => {
+    expect(['e', 'ɜː', 'ɑː', 'ɪə', 'eə', 'ʊə'].map(ipaLabel)).toEqual(['e', 'ɝː', 'ɑː', 'ɪr', 'er', 'ʊr']);
+    expect(ipaLabel('uː')).toBe('uː');
   });
   it('returns null when no vowel maps', () => {
     expect(pickDrillSymbol('/ʃ/', SYMBOLS, VOWELS)).toBeNull();
@@ -133,6 +150,14 @@ function makeDeps(responses: Record<string, 'ok' | number>, over: Partial<Resolv
   return { deps, calls, store };
 }
 
+describe('startAfter', () => {
+  it('continues with the next source and wraps around', () => {
+    expect(startAfter(['cambridge', 'oxford', 'google-us', 'opendict'], 'google-us'))
+      .toEqual(['opendict', 'cambridge', 'oxford']);
+    expect(startAfter(['oxford', 'google-us'], 'mw')).toEqual(['oxford', 'google-us']);
+  });
+});
+
 describe('resolveWordAudio', () => {
   it('uses Oxford first', async () => {
     const { deps, calls } = makeDeps({ oxfordlearners: 'ok', gstatic: 'ok' });
@@ -141,7 +166,7 @@ describe('resolveWordAudio', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('falls through to Google, then Open Dictionary, then Google GB', async () => {
+  it('falls through to Google, then Open Dictionary, and never to a UK voice', async () => {
     const a = makeDeps({ '--_us_1': 'ok' });
     expect((await resolveWordAudio('ship', a.deps))?.source).toBe('google-us');
 
@@ -149,7 +174,7 @@ describe('resolveWordAudio', () => {
     expect((await resolveWordAudio('ship', b.deps))?.source).toBe('opendict');
 
     const c = makeDeps({ '--_gb_1': 'ok' });
-    expect((await resolveWordAudio('ship', c.deps))?.source).toBe('google-gb');
+    expect(await resolveWordAudio('ship', c.deps)).toBeNull();
   });
 
   it('returns null when every source fails', async () => {
@@ -219,7 +244,7 @@ describe('resolveWordAudio with Merriam-Webster and Open Dictionary', () => {
   it('does not negative-cache an unavailable mw (cap or error)', async () => {
     let mwCalls = 0;
     const { deps } = makeDeps(
-      { '--_gb_1': 'ok' },
+      { '--_us_1': 'ok' },
       {
         getMwKey: async () => 'k',
         mw: async () => {
@@ -228,7 +253,7 @@ describe('resolveWordAudio with Merriam-Webster and Open Dictionary', () => {
         },
       },
     );
-    expect((await resolveWordAudio('ship', deps))?.source).toBe('google-gb');
+    expect((await resolveWordAudio('ship', deps))?.source).toBe('google-us');
     await resolveWordAudio('sheep', deps);
     await resolveWordAudio('ship', deps);
     expect(mwCalls).toBe(3);

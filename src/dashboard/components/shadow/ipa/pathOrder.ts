@@ -1,4 +1,4 @@
-// Hand-ordered learning path over the 44 sounds. Each symbol appears once as
+// Hand-ordered learning path over the 48 sounds. Each symbol appears once as
 // a 'sound' node. 'pair' nodes sit after two contrasting sounds and open the
 // minimal-pair drill for them.
 
@@ -24,8 +24,8 @@ const p = (a: string, b: string, section: string): PathNode => ({ kind: 'pair', 
 
 export const PATH: PathNode[] = [
   s('iː', 'vowels'), s('ɪ', 'vowels'), p('iː', 'ɪ', 'vowels'),
-  s('e', 'vowels'), s('æ', 'vowels'), s('ʌ', 'vowels'), s('ɑː', 'vowels'),
-  s('ɔː', 'vowels'), s('ɒ', 'vowels'), s('ɜː', 'vowels'), s('ə', 'vowels'),
+  s('e', 'vowels'), s('æ', 'vowels'), s('ʌ', 'vowels'), s('ɑː', 'vowels'), s('ɑːr', 'vowels'),
+  s('ɔː', 'vowels'), s('ɔːr', 'vowels'), s('ɜː', 'vowels'), s('ə', 'vowels'), s('ɚ', 'vowels'), p('ə', 'ɚ', 'vowels'),
   s('uː', 'vowels'), s('ʊ', 'vowels'), p('uː', 'ʊ', 'vowels'),
 
   s('eɪ', 'diphthongs'), s('aɪ', 'diphthongs'), s('ɔɪ', 'diphthongs'), s('aʊ', 'diphthongs'),
@@ -33,6 +33,7 @@ export const PATH: PathNode[] = [
 
   s('p', 'stops'), s('b', 'stops'), p('p', 'b', 'stops'),
   s('t', 'stops'), s('d', 'stops'), p('t', 'd', 'stops'),
+  s('t̬', 'stops'), s('ʔ', 'stops'),
   s('k', 'stops'), s('ɡ', 'stops'), p('k', 'ɡ', 'stops'),
 
   s('f', 'fricatives'), s('v', 'fricatives'), p('f', 'v', 'fricatives'),

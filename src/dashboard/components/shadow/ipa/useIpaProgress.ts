@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { IpaProgress, IpaProgressEntry, IpaStudyStats } from '../../../../common/types';
 import { STORAGE_KEYS } from '../../../../common/types';
 import { bumpDailyCount, symbolDailySeries, type DayCount } from './ipaStats';
+import { updateMissedWords } from './missedWords';
 import { PHONEMES } from './phonemes';
+
+export interface HeardAnswer {
+  word: string;
+  picked: string;
+}
 
 interface MasteryCounts {
   count: number;
@@ -12,8 +18,11 @@ interface MasteryCounts {
 interface UseIpaProgressApi {
   progress: IpaProgress;
   totalAnswers: number;
-  recordAnswer: (phoneme: string, correct: boolean) => void;
+  // `heard` is the word that played and what the learner picked, so a miss
+  // can be listed later. Counts and mastery do not depend on it.
+  recordAnswer: (phoneme: string, correct: boolean, heard?: HeardAnswer) => void;
   recordProduction: (phoneme: string, correct: boolean) => void;
+  recordDictation: (phoneme: string, correct: boolean) => void;
   recordPracticeToday: () => void;
   getWeakPhonemes: (n: number) => string[];
   // Pick a phoneme weighted toward the learner's weakest (lowest accuracy
@@ -211,7 +220,7 @@ export function useIpaProgress(): UseIpaProgressApi {
     scheduleStatsFlush();
   }, []);
 
-  const recordAnswer = useCallback((phoneme: string, correct: boolean) => {
+  const recordAnswer = useCallback((phoneme: string, correct: boolean, heard?: HeardAnswer) => {
     const prev = progressRef.current[phoneme];
     const now = Date.now();
     const merged: IpaProgressEntry = {
@@ -221,6 +230,12 @@ export function useIpaProgress(): UseIpaProgressApi {
       lastSeen: now,
       firstSeen: prev?.firstSeen ?? now,
     };
+    if (heard) {
+      const missedWords = updateMissedWords(prev?.missedWords, { ...heard, correct }, now);
+      // Keep old saves free of an empty field.
+      if (missedWords.length > 0) merged.missedWords = missedWords;
+      else delete merged.missedWords;
+    }
     if (!prev?.masteredAt && isMastered(merged)) {
       merged.masteredAt = now;
     }
@@ -251,6 +266,25 @@ export function useIpaProgress(): UseIpaProgressApi {
     bumpDaily(phoneme);
   }, [bumpDaily]);
 
+  // Mastery stays on listening and speaking, so this only feeds the Type it
+  // badge and the daily chart.
+  const recordDictation = useCallback((phoneme: string, correct: boolean) => {
+    const prev = progressRef.current[phoneme];
+    const now = Date.now();
+    const merged: IpaProgressEntry = {
+      ...(prev ?? { correct: 0, total: 0, lastSeen: 0 }),
+      dictationCorrect: (prev?.dictationCorrect ?? 0) + (correct ? 1 : 0),
+      dictationTotal: (prev?.dictationTotal ?? 0) + 1,
+      lastSeen: now,
+      firstSeen: prev?.firstSeen ?? now,
+    };
+    const updated: IpaProgress = { ...progressRef.current, [phoneme]: merged };
+    progressRef.current = updated;
+    setProgress(updated);
+    scheduleFlush();
+    bumpDaily(phoneme);
+  }, [bumpDaily]);
+
   const recordPracticeToday = useCallback(() => {
     const todayKey = localDateKey(new Date());
     const existing = statsRef.current.practiceDates;
@@ -267,7 +301,8 @@ export function useIpaProgress(): UseIpaProgressApi {
       const entries = Object.entries(progressRef.current);
       // Only consider phonemes the learner has actually attempted -- weakness
       // for never-seen sounds is meaningless before they've been drilled.
-      const seen = entries.filter(([, e]) => e.total >= 2);
+      // Saved progress can name a sound that the lab has since removed.
+      const seen = entries.filter(([sym, e]) => e.total >= 2 && PHONEMES.some((p) => p.symbol === sym));
       if (seen.length === 0) return [];
       seen.sort((a, b) => weaknessScore(a[1]) - weaknessScore(b[1]));
       return seen.slice(0, Math.max(0, n)).map(([sym]) => sym);
@@ -361,6 +396,7 @@ export function useIpaProgress(): UseIpaProgressApi {
     totalAnswers,
     recordAnswer,
     recordProduction,
+    recordDictation,
     recordPracticeToday,
     getWeakPhonemes,
     pickWeightedPhoneme,

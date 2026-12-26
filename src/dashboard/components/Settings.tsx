@@ -1,3 +1,4 @@
+import { DASHBOARD_START_PAGES, type DashboardStartPage } from '../../common/dashboardPages';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   Settings as SettingsType,
@@ -51,6 +52,8 @@ import EditorialHeader from './EditorialHeader';
 import Select from './Select';
 import SettingsKeywordSuggest from './SettingsKeywordSuggest';
 import SettingsKeywordAutoGroup from './SettingsKeywordAutoGroup';
+import YouTubeFilterSettings from './YouTubeFilterSettings';
+import { FieldInput, Row, ToggleControl } from './settingsControls';
 import { useConfirm } from '../hooks/useConfirm';
 import { exportBackupFile } from '../utils/backupExport';
 
@@ -82,8 +85,15 @@ const KEYWORD_PRESETS: { label: string; keywords: string[] }[] = [
 const SUPPORTED_DOMAINS = [
   { domain: 'facebook.com',  label: 'facebook.com',  reels: 'hideFacebookReels',  sponsored: 'hideFacebookSponsored',  suggested: 'hideFacebookSuggested',  strangers: 'hideFacebookStrangers',  hides: 'Reels · Sponsored · Suggested · Strangers' },
   { domain: 'instagram.com', label: 'instagram.com', reels: 'hideInstagramReels', sponsored: 'hideInstagramSponsored', suggested: 'hideInstagramSuggested', strangers: 'hideInstagramStrangers', hides: 'Reels · Sponsored · Suggested · Strangers' },
-  { domain: 'youtube.com',   label: 'youtube.com',   reels: 'hideYouTubeShorts',  sponsored: null,                     suggested: null,                     strangers: null,                     hides: 'Shorts only' },
+  { domain: 'youtube.com',   label: 'youtube.com',   reels: 'hideYouTubeShorts',  sponsored: null,                     suggested: null,                     strangers: null,                     hides: 'Shorts · Playables · Vietnamese videos (cards below)' },
 ] as const;
+
+// The YouTube filter card saves its own values, and the popup and the YouTube
+// page change them too. The copy in localSettings can be old, so a full save
+// must leave these keys out.
+function withoutYouTubeFilter(settings: SettingsType): Partial<SettingsType> {
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => !key.startsWith('yt'))) as Partial<SettingsType>;
+}
 
 /* ----- Atoms ----- */
 
@@ -179,29 +189,6 @@ function Section({
       <SectionHead num={num} label={label} count={count} open={open} onToggle={toggle} controls={bodyId} />
       <div id={bodyId} hidden={!open}>{children}</div>
     </section>
-  );
-}
-
-// `stacked` puts the controls under the text, for forms wider than the
-// 280px control column (they would otherwise overflow onto the hint).
-function Row({ label, hint, last, stacked, children }: { label: string; hint: ReactNode; last?: boolean; stacked?: boolean; children: ReactNode }) {
-  return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: stacked ? '1fr' : '1fr 280px',
-        gap: stacked ? 14 : 32,
-        padding: '20px 0',
-        borderBottom: last ? 'none' : '1px solid var(--rule)',
-        alignItems: 'center',
-      }}
-    >
-      <div>
-        <div className="serif" style={{ fontSize: 16, fontWeight: 600 }}>{label}</div>
-        <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 3, lineHeight: 1.45 }}>{hint}</div>
-      </div>
-      <div style={{ display: 'flex', justifyContent: stacked ? 'flex-start' : 'flex-end', minWidth: 0 }}>{children}</div>
-    </div>
   );
 }
 
@@ -406,103 +393,6 @@ function Stepper({ value, unit, min, max, step = 1, onChange }: { value: number;
         {unit && <span className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{unit}</span>}
       </div>
       <button type="button" onClick={() => onChange(clamp(value + step))} style={{ ...btn, borderLeft: '1px solid var(--rule-2)' }} aria-label={`Increase ${value}`}>+</button>
-    </div>
-  );
-}
-
-function ToggleControl({ on, onClick, label, ariaLabel }: { on: boolean; onClick: () => void; label?: { on: string; off: string }; ariaLabel?: string }) {
-  const text = label ? (on ? label.on : label.off) : (on ? 'enabled' : 'disabled');
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      aria-label={ariaLabel}
-      className="settings-toggle"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 10,
-        padding: '8px 14px 8px 16px',
-        border: '1px solid var(--rule-2)',
-        borderRadius: 8,
-        background: 'var(--card)',
-        minWidth: 180,
-        justifyContent: 'space-between',
-        cursor: 'pointer',
-        font: 'inherit',
-        color: 'inherit',
-      }}
-    >
-      <span className="mono" style={{ fontSize: 11, color: on ? 'var(--clay-deep)' : 'var(--ink-3)', letterSpacing: '.1em', textTransform: 'uppercase' }}>{text}</span>
-      <span className={'switch-editorial' + (on ? ' on' : '')} aria-hidden style={{ pointerEvents: 'none' }} />
-    </button>
-  );
-}
-
-function FieldInput({ value, onChange, mono, placeholder, secret, alignLeft }: { value: string; onChange: (v: string) => void; mono?: boolean; placeholder?: string; secret?: boolean; alignLeft?: boolean }) {
-  // Secrets render masked by default with a small reveal toggle. Browsers
-  // also avoid autofill / spellcheck / password-manager prompts on
-  // type="password", which is what we want for an HF token field.
-  const [revealed, setRevealed] = useState(false);
-  const isSecret = !!secret;
-  return (
-    <div
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        border: '1px solid var(--rule-2)',
-        borderRadius: 8,
-        background: 'var(--card)',
-        minWidth: 220,
-        height: 40,
-        overflow: 'hidden',
-      }}
-    >
-      <input
-        type={isSecret && !revealed ? 'password' : 'text'}
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        placeholder={placeholder}
-        className={mono ? 'mono' : 'serif'}
-        autoComplete={isSecret ? 'off' : undefined}
-        spellCheck={isSecret ? false : undefined}
-        style={{
-          width: '100%',
-          textAlign: alignLeft ? 'left' : 'right',
-          padding: '0 14px',
-          background: 'transparent',
-          border: 'none',
-          outline: 'none',
-          fontSize: mono ? 13 : 15,
-          fontWeight: 600,
-          letterSpacing: mono ? '.05em' : 'normal',
-          color: 'var(--ink)',
-          height: '100%',
-        }}
-      />
-      {isSecret && (
-        <button
-          type="button"
-          onClick={() => setRevealed(r => !r)}
-          aria-label={revealed ? 'Hide token' : 'Show token'}
-          title={revealed ? 'Hide token' : 'Show token'}
-          className="mono"
-          style={{
-            border: 'none',
-            background: 'transparent',
-            cursor: 'pointer',
-            color: 'var(--ink-3)',
-            fontSize: 11,
-            padding: '0 12px',
-            height: '100%',
-            borderLeft: '1px solid var(--rule-2)',
-            letterSpacing: '.06em',
-          }}
-        >
-          {revealed ? 'HIDE' : 'SHOW'}
-        </button>
-      )}
     </div>
   );
 }
@@ -1712,6 +1602,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
   const [localSettings, setLocalSettings] = useState(settings);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [ytResetCount, setYtResetCount] = useState(0);
   const [allowlistInput, setAllowlistInput] = useState('');
   const [allowlistError, setAllowlistError] = useState<string | null>(null);
   const [ignoreUrlInput, setIgnoreUrlInput] = useState('');
@@ -2027,7 +1918,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
     setSaving(true);
     setSaved(false);
     try {
-      await onSave(localSettings);
+      await onSave(withoutYouTubeFilter(localSettings));
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } finally {
@@ -2038,7 +1929,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
   async function handleResetDefaults() {
     const ok = await confirm({
       title: 'Reset settings',
-      message: 'Reset all settings to defaults? Note capture allowlist and active deck will be preserved.',
+      message: 'Reset all settings to defaults? Note capture allowlist, active deck and YouTube channel lists will be preserved.',
       confirmLabel: 'Reset',
     });
     if (!ok) return;
@@ -2048,6 +1939,17 @@ export default function Settings({ settings, onSave }: SettingsProps) {
       noteCaptureAllowlist: prev.noteCaptureAllowlist,
       noteCaptureAllSites: prev.noteCaptureAllSites,
     }));
+    // A new key drops regex text that was typed but not saved. The blocked and
+    // allowed channels are the user's own work, so they are not in this patch.
+    setYtResetCount(count => count + 1);
+    await onSave({
+      ytEnglishOnly: DEFAULT_SETTINGS.ytEnglishOnly,
+      ytTitlePattern: DEFAULT_SETTINGS.ytTitlePattern,
+      ytChannelPattern: DEFAULT_SETTINGS.ytChannelPattern,
+      ytVietnameseKeywords: DEFAULT_SETTINGS.ytVietnameseKeywords,
+      ytWatchCover: DEFAULT_SETTINGS.ytWatchCover,
+      ytFilterDebug: DEFAULT_SETTINGS.ytFilterDebug,
+    });
   }
 
   function update<K extends keyof SettingsType>(key: K, value: SettingsType[K]) {
@@ -2391,6 +2293,16 @@ export default function Settings({ settings, onSave }: SettingsProps) {
         </button>
       </div>
 
+      <div className="card-flat" style={{ padding: '4px 28px', marginTop: 12 }}>
+        <Row label="Dashboard start page" hint="The page that the Dashboard button in the popup opens." last>
+          <StyledSelect<DashboardStartPage>
+            value={localSettings.dashboardStartPage}
+            onChange={v => update('dashboardStartPage', v)}
+            options={[...DASHBOARD_START_PAGES]}
+          />
+        </Row>
+      </div>
+
       {/* === A · AI PROVIDER === */}
       <Section style={{ marginTop: 12 }}
           num="A"
@@ -2652,6 +2564,22 @@ export default function Settings({ settings, onSave }: SettingsProps) {
             />
           </Row>
         </div>
+
+        <div className="card-flat" style={{ padding: '4px 28px', marginTop: 16 }}>
+          <Row
+            label="Hide YouTube Playables"
+            hint="Hides the Playables game shelf on the YouTube home and search pages, and the Playables entry in the sidebar."
+            last
+          >
+            <ToggleControl
+              on={localSettings.hideYouTubePlayables}
+              onClick={() => toggle('hideYouTubePlayables')}
+              ariaLabel="Hide YouTube Playables"
+            />
+          </Row>
+        </div>
+
+        <YouTubeFilterSettings key={ytResetCount} settings={settings} onSave={onSave} />
 
         {/* Ignored URLs -- pages where the blocker should not run at all.
             Defaults ship with facebook.com/messages so Messenger threads
@@ -2920,6 +2848,9 @@ export default function Settings({ settings, onSave }: SettingsProps) {
           <Row label="Auto-speak answer" hint="Pronounce the correct answer aloud when you answer correctly or finish a retry.">
             <ToggleControl on={localSettings.autoSpeakAnswer} onClick={() => toggle('autoSpeakAnswer')} ariaLabel="Auto speak answer" />
           </Row>
+          <Row label="Answer sounds" hint="Play a sound effect when an answer is right or wrong.">
+            <ToggleControl on={localSettings.answerSounds} onClick={() => toggle('answerSounds')} ariaLabel="Answer sounds" />
+          </Row>
           <Row label="Keyboard shortcuts" hint="Number keys to pick MCQ options, Enter to submit, Esc to skip.">
             <ToggleControl on={localSettings.enableKeyboardShortcuts} onClick={() => toggle('enableKeyboardShortcuts')} ariaLabel="Keyboard shortcuts" />
           </Row>
@@ -2988,7 +2919,7 @@ export default function Settings({ settings, onSave }: SettingsProps) {
           </Row>
           <Row
             label="Word sound sources"
-            hint="Order the IPA lab tries recordings. The first one that has the word plays. Untick a source to skip it. The Sound dropdown can still pick any source by hand."
+            hint="Order the IPA lab tries recordings. The first one that has the word plays. Cambridge has a word only after you open its Cambridge page once. Untick a source to skip it. The Sound dropdown can still pick any source by hand."
             stacked
           >
             <SourceOrderList

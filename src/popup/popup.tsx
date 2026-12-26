@@ -6,6 +6,7 @@ import { isExtensionHost, isHostAllowed, parseRegexEntry } from '../common/allow
 import { isMessengerRoute } from '../common/messengerRoute';
 import DeckDropdown from '../dashboard/components/DeckDropdown';
 import FocusToday from './FocusToday';
+import YouTubeFilter from './YouTubeFilter';
 import './popup.css';
 
 interface PopupState {
@@ -271,7 +272,9 @@ function Popup() {
         },
       },
     };
-    await chrome.runtime.sendMessage({ type: 'set_settings', settings: newSettings });
+    // Send only the changed key. The popup's copy of the rest can be old, for
+    // example the YouTube channel lists.
+    await chrome.runtime.sendMessage({ type: 'set_settings', settings: { domainSettings: newSettings.domainSettings } });
     setState(prev => ({ ...prev, settings: newSettings }));
   }
 
@@ -404,7 +407,11 @@ function Popup() {
     if (response?.ok) setState(prev => ({ ...prev, settings: response.data }));
   }
 
-  function openDashboard() { chrome.runtime.openOptionsPage(); }
+  function openDashboard() {
+    const page = state.settings?.dashboardStartPage;
+    if (page) chrome.tabs.create({ url: chrome.runtime.getURL(`index.html#${page}`) });
+    else chrome.runtime.openOptionsPage();
+  }
   function openStudy()     { chrome.tabs.create({ url: chrome.runtime.getURL('index.html#study') }); }
   function openGuide()     { chrome.tabs.create({ url: chrome.runtime.getURL('index.html#guide') }); }
   function openNotebooks() { chrome.tabs.create({ url: chrome.runtime.getURL('index.html#notebooks') }); }
@@ -833,6 +840,13 @@ function Popup() {
         </section>
       )}
 
+      {isYouTube && settings && (
+        <YouTubeFilter
+          settings={settings}
+          onSettings={next => setState(prev => ({ ...prev, settings: next }))}
+        />
+      )}
+
       {/* Active deck */}
       <section className="section">
         <div className="section-head">
@@ -938,7 +952,10 @@ function Popup() {
             </>
           )}
           {isYouTube && (
-            <ToggleRow label="Shorts" checked={settings.hideYouTubeShorts} onChange={() => toggleBlockingSetting('hideYouTubeShorts')} />
+            <>
+              <ToggleRow label="Shorts" checked={settings.hideYouTubeShorts} onChange={() => toggleBlockingSetting('hideYouTubeShorts')} />
+              <ToggleRow label="Playables" checked={settings.hideYouTubePlayables} onChange={() => toggleBlockingSetting('hideYouTubePlayables')} />
+            </>
           )}
           {!isSocialSite && (
             <div className="mono" style={{ fontSize: 10.5, color: 'var(--ink-4)', letterSpacing: '.06em', marginTop: 4 }}>

@@ -1,4 +1,6 @@
 import { localDateKey, MW_DAILY_LIMIT } from '../../../../common/pronAudio/mw';
+import { createCambridgeLoader } from './cambridgeLoader';
+import { openCambridgeTab } from './cambridgeTab';
 import { resolveWordAudio } from '../../../../common/pronAudio/resolve';
 import { DEFAULT_SOURCE_ORDER, normalizeWord } from '../../../../common/pronAudio/sources';
 import { idbStore } from '../../../../common/pronAudio/store';
@@ -8,6 +10,8 @@ import { getCached } from '../../../../common/tts/audioCache';
 import type { PreloadItem, PreloadOptions } from './preloadPlan';
 import type { PreloadDeps } from './preloadRunner';
 import { resolveElevenVoice, resolveKokoroVoice } from './sentenceVoiceId';
+
+const CAMBRIDGE_MISSING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Renders one sentence into the audio cache without playing it. Resolves when
 // the audio is stored (or was already), rejects when the engine fails, and
@@ -71,9 +75,17 @@ export async function createPreloadDeps(opts: PreloadOptions): Promise<PreloadDe
 
   const order = settings?.pronSourceOrder?.length ? settings.pronSourceOrder : DEFAULT_SOURCE_ORDER;
 
+  const cambridge = createCambridgeLoader({
+    openTab: openCambridgeTab,
+    isKnownMissing: async (w) => ((await idbStore.getNegative(`cambridge|${w}`)) ?? 0) > Date.now(),
+    rememberMissing: (w) => idbStore.putNegative(`cambridge|${w}`, Date.now() + CAMBRIDGE_MISSING_TTL_MS),
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+  });
+
   return {
     ok: true,
     deps: {
+      dispose: cambridge.close,
       hasWord: async (word, source) => {
         const w = normalizeWord(word);
         const sources = source === 'auto' ? order : [source];
@@ -83,6 +95,8 @@ export async function createPreloadDeps(opts: PreloadOptions): Promise<PreloadDe
         return false;
       },
       loadWord: async (word, source) => {
+        // Cambridge has no URL to resolve: it is read from its own pages.
+        if (source === 'cambridge') return cambridge.load(normalizeWord(word));
         const res = await resolveWordAudio(word, undefined, source === 'auto' ? undefined : source);
         return res ? 'loaded' : 'missing';
       },
@@ -127,7 +141,8 @@ export async function isFullyPreloaded(
     }
     if (hit) continue;
     let settled = true;
-    for (const s of sources) {
+    // Cambridge cannot be preloaded, so it never records a miss.
+    for (const s of sources.filter((id) => id !== 'cambridge' || sources.length === 1)) {
       const until = await idbStore.getNegative(`${s}|${w}`);
       if (until === null || until <= now) { settled = false; break; }
     }

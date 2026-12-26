@@ -97,6 +97,15 @@
         "src/content/gemini.ts"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://dictionary.cambridge.org/dictionary/english/*"
+      ],
+      "js": [
+        "src/content/cambridge.ts"
+      ],
+      "run_at": "document_idle"
     }
   ]
 }

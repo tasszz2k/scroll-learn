@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ipaLabel } from '../../../../common/pronAudio/ipa';
 import { getSettings, saveSettings } from '../../../../common/storage';
 import { samePoints, segmentPath, type Point } from './pathGeometry';
 import { nodeKey, PATH, PATH_SECTIONS, type PathNode } from './pathOrder';
-import { currentNodeKey, nodeState, soundSummary, type SoundState } from './pathSummary';
+import { currentNodeKey, nodeLevel, nodeState, soundSummary, type SoundState, type StarLevel } from './pathSummary';
+import StarHint from './StarHint';
 import PhonemeLab, { type LabTab } from './PhonemeLab';
 import { PHONEME_BY_SYMBOL } from './phonemes';
 import { getPhonemeVideo } from './phonemeVideos';
@@ -12,11 +14,26 @@ import IpaPlanner from './IpaPlanner';
 import PreloadPanel, { PreloadSoundButton, PreloadSoundStatus } from './PreloadPanel';
 import { usePreload } from './usePreload';
 
-const STATE_COLORS: Record<SoundState, { bg: string; border: string; ink: string }> = {
-  new: { bg: 'var(--paper-2, #f0eada)', border: 'var(--rule)', ink: 'var(--ink-2)' },
-  practicing: { bg: 'var(--warn-bg, #fff8e1)', border: 'var(--warn, #f9a825)', ink: 'var(--warn-deep, #b76d00)' },
-  mastered: { bg: 'var(--ok-bg, #e8f5e9)', border: 'var(--ok, #2e7d32)', ink: 'var(--ok, #2e7d32)' },
+const LEVEL_COLORS: Record<StarLevel, { label: string; bg: string; border: string; ink: string }> = {
+  0: { label: 'Not started', bg: 'var(--paper-2, #f0eada)', border: 'var(--rule)', ink: 'var(--ink-2)' },
+  1: { label: '0-1 stars', bg: '#fdeee6', border: '#d9773f', ink: '#9a4a17' },
+  2: { label: '2-3 stars', bg: '#fff6d6', border: '#e0a800', ink: '#8a6500' },
+  3: { label: '4 stars', bg: '#e8f5e9', border: '#2e7d32', ink: '#2e7d32' },
+  4: { label: '5 stars', bg: '#2e7d32', border: '#1b5e20', ink: '#ffffff' },
 };
+
+function LevelLegend() {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginBottom: 16, fontSize: 11, color: 'var(--ink-3)' }}>
+      {Object.entries(LEVEL_COLORS).map(([level, c]) => (
+        <span key={level} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span aria-hidden style={{ width: 10, height: 10, borderRadius: 5, background: c.bg, border: `2px solid ${c.border}` }} />
+          {c.label}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 // Left offsets (percent) that make the nodes zig-zag down the column.
 const OFFSETS = [30, 52, 38, 16, 34, 56];
@@ -33,6 +50,7 @@ interface NodeButtonProps {
   node: PathNode;
   index: number;
   state: SoundState;
+  level: StarLevel;
   stars: number;
   isCurrent: boolean;
   isSelected: boolean;
@@ -40,9 +58,9 @@ interface NodeButtonProps {
   buttonRef: (el: HTMLButtonElement | null) => void;
 }
 
-function NodeButton({ node, index, state, stars, isCurrent, isSelected, onSelect, buttonRef }: NodeButtonProps) {
-  const colors = STATE_COLORS[state];
-  const label = node.kind === 'sound' ? `/${node.symbol}/` : `/${node.a}/ - /${node.b}/`;
+function NodeButton({ node, index, state, level, stars, isCurrent, isSelected, onSelect, buttonRef }: NodeButtonProps) {
+  const colors = LEVEL_COLORS[level];
+  const label = node.kind === 'sound' ? `/${ipaLabel(node.symbol)}/` : `/${ipaLabel(node.a)}/ - /${ipaLabel(node.b)}/`;
   const isPair = node.kind === 'pair';
   return (
     <div style={{ paddingLeft: `${OFFSETS[index % OFFSETS.length]}%`, position: 'relative', zIndex: 1 }}>
@@ -192,6 +210,8 @@ export default function IpaPath() {
             Exercises use American English.
           </p>
 
+          <LevelLegend />
+
           <div ref={columnRef} style={{ position: 'relative' }}>
             <svg
               aria-hidden
@@ -244,6 +264,7 @@ export default function IpaPath() {
                         node={n}
                         index={i}
                         state={states[i]}
+                        level={nodeLevel(n, progress)}
                         stars={stars}
                         isCurrent={key === current}
                         isSelected={key === activeKey}
@@ -275,7 +296,7 @@ export default function IpaPath() {
           {activeNode.kind === 'pair' ? (
             <div>
               <div className="serif" style={{ fontSize: 34, lineHeight: 1 }}>
-                /{activeNode.a}/ <span style={{ color: 'var(--ink-4)' }}>vs</span> /{activeNode.b}/
+                /{ipaLabel(activeNode.a)}/ <span style={{ color: 'var(--ink-4)' }}>vs</span> /{ipaLabel(activeNode.b)}/
               </div>
               <p style={{ fontSize: 13, color: 'var(--ink-2)', margin: '10px 0 14px' }}>
                 Train your ear on this contrast. Pick the word you hear.
@@ -286,15 +307,16 @@ export default function IpaPath() {
             detailPhoneme && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-                  <div className="serif" style={{ fontSize: 44, lineHeight: 1 }}>/{detailPhoneme.symbol}/</div>
+                  <div className="serif" style={{ fontSize: 44, lineHeight: 1 }}>/{ipaLabel(detailPhoneme.symbol)}/</div>
                   <Stars count={summary.stars} />
                   <span style={{ flex: 1 }} />
-                  <button type="button" onClick={() => setLab({ symbol: detailPhoneme.symbol, tab: 'speak' })} className="btn btn-clay" style={{ fontSize: 13 }}>
+                  <button type="button" onClick={() => setLab({ symbol: detailPhoneme.symbol, tab: 'listen' })} className="btn btn-clay" style={{ fontSize: 13 }}>
                     Practice
                   </button>
                   <PreloadSoundButton job={preload} symbol={detailPhoneme.symbol} />
                 </div>
                 <PreloadSoundStatus job={preload} symbol={detailPhoneme.symbol} />
+                <StarHint entry={progress[detailPhoneme.symbol]} />
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <span className="mono" style={{ fontSize: 11, padding: '3px 10px', border: '1px dashed var(--rule)', borderRadius: 999 }}>
                     Progress: {summary.progressPct}%
@@ -304,7 +326,7 @@ export default function IpaPath() {
                   </span>
                   {detailPhoneme.contrastWith && (
                     <span className="mono" style={{ fontSize: 11, padding: '3px 10px', border: '1px dashed var(--rule)', borderRadius: 999 }}>
-                      Often confused with /{detailPhoneme.contrastWith}/
+                      Often confused with /{ipaLabel(detailPhoneme.contrastWith)}/
                     </span>
                   )}
                 </div>

@@ -16,7 +16,11 @@ import type {
   ShadowScript,
   IpaProgress,
   IpaStudyStats,
+  YtSetChannelRuleMessage,
 } from '../common/types';
+import { cleanYtChannelRule, withChannelRule } from '../common/youtubeLanguage';
+import { saveCambridgeClip } from '../common/pronAudio/cambridge';
+import { idbStore } from '../common/pronAudio/store';
 import { createCard, createDeck, createNote, createNotebook } from '../common/types';
 import * as storage from '../common/storage';
 import { deletePronCheckHistoryFor } from '../common/shadowPronHistory';
@@ -288,6 +292,17 @@ function handleMessage(
     return false;
   }
 
+  // Needs the sender: only the Cambridge content script may write clips.
+  if (message.type === 'save_cambridge_clip') {
+    const fromCambridge = sender.url?.startsWith('https://dictionary.cambridge.org/') ?? false;
+    (fromCambridge
+      ? saveCambridgeClip(message.word, message.base64, message.mime, idbStore)
+      : Promise.resolve(false))
+      .then((ok) => sendResponse(ok ? { ok: true, data: null } : { ok: false, error: 'Clip rejected' }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
   // Handle message asynchronously
   handleMessageAsync(message)
     .then(sendResponse)
@@ -319,6 +334,9 @@ async function handleMessageAsync(message: Message): Promise<Response<unknown>> 
     
     case 'set_settings':
       return handleSetSettings(message.settings);
+
+    case 'yt_set_channel_rule':
+      return handleYtSetChannelRule(message);
 
     case 'increment_keyword_hits':
       return handleIncrementKeywordHits(message.hits);
@@ -866,6 +884,23 @@ async function handleSetSettings(settings: Partial<Settings>): Promise<Response<
 }
 
 /**
+ * Move a YouTube channel to the block list, the allow list, or out of both
+ */
+async function handleYtSetChannelRule(message: YtSetChannelRuleMessage): Promise<Response<Settings>> {
+  try {
+    const channel = cleanYtChannelRule(message.channel);
+    if (!channel) return { ok: false, error: 'The channel needs an id, a handle or a name' };
+    if (!['blocked', 'allowed', 'none'].includes(message.list)) {
+      return { ok: false, error: 'Unknown channel list' };
+    }
+    const updated = await storage.updateSettings(current => withChannelRule(current, channel, message.list));
+    return { ok: true, data: updated };
+  } catch (error) {
+    return { ok: false, error: String(error) };
+  }
+}
+
+/**
  * Increment keyword hits
  */
 async function handleIncrementKeywordHits(hits: Record<string, number>): Promise<Response<void>> {
@@ -1046,7 +1081,8 @@ async function handleDisableSite(domain: string): Promise<Response<void>> {
       enabled: false,
     };
     
-    await storage.saveSettings(settings);
+    // Only the changed key: a full snapshot could undo a queued channel rule.
+    await storage.saveSettings({ domainSettings: settings.domainSettings });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: String(error) };

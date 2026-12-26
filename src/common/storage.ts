@@ -222,13 +222,42 @@ export async function getSettings(): Promise<Settings> {
   // never sees stale entries (e.g. a group flipped off but its keywords still
   // hanging around in the legacy flat list).
   merged.blockedKeywords = flattenEnabledKeywords(keywordGroups);
+  if (!merged.pronCambridgeMigrated) {
+    if (!merged.pronSourceOrder.includes('cambridge')) {
+      merged.pronSourceOrder = ['cambridge', ...merged.pronSourceOrder];
+    }
+    merged.pronCambridgeMigrated = true;
+  }
+  // The UK voice source was removed. A saved order must not keep it, or preload
+  // would count an old UK clip as cached.
+  merged.pronSourceOrder = merged.pronSourceOrder.filter((id) => id !== 'google-gb');
   // The text-only Messenger theme was renamed from "mono" to "cli".
   if ((merged.messengerTheme as string) === 'mono') merged.messengerTheme = 'cli';
   return merged;
 }
 
-export async function saveSettings(settings: Partial<Settings>): Promise<Settings> {
-  const current = await getSettings();
+// Every settings write in this context goes through one queue. Without it, two
+// quick saves (two "Block channel" clicks, or a click during a keyword-hits
+// flush) both start from the same old settings and the second one wins.
+let settingsQueue: Promise<unknown> = Promise.resolve();
+
+// `change` gets the settings as they are when its turn comes, so a value that
+// depends on the current settings must be computed inside it. Do not call
+// saveSettings or updateSettings from `change`: it would wait for itself.
+export function updateSettings(change: (current: Settings) => Partial<Settings>): Promise<Settings> {
+  const run = settingsQueue.then(async () => {
+    const current = await getSettings();
+    return writeSettings(current, change(current));
+  });
+  settingsQueue = run.catch(() => undefined);
+  return run;
+}
+
+export function saveSettings(settings: Partial<Settings>): Promise<Settings> {
+  return updateSettings(() => settings);
+}
+
+async function writeSettings(current: Settings, settings: Partial<Settings>): Promise<Settings> {
   const updated: Settings = { ...current, ...settings };
   // Recompute the flat list whenever groups change. If the caller passed
   // `blockedKeywords` explicitly, ignore it -- the grouped store is the

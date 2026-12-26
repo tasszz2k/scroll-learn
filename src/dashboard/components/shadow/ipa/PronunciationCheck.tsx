@@ -1,8 +1,13 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ipaLabel } from '../../../../common/pronAudio/ipa';
 import type { Phoneme } from './phonemes';
 import { findPairWord } from './pairs';
+import SentenceIpaLine from './SentenceIpaLine';
 import SentenceEnginePicker from './SentenceEnginePicker';
+import KeyHint from './KeyHint';
+import { loadLabState, saveLabState } from './labMemory';
 import SpeakAttempt from './SpeakAttempt';
+import { useExerciseKeys } from './useExerciseKeys';
 import { useSentenceVoice } from './useSentenceVoice';
 import { useWordPlayer } from './useWordPlayer';
 import WordSoundNote from './WordSoundNote';
@@ -16,15 +21,25 @@ type Mode = 'words' | 'sentences';
 
 const MODE_LABEL: Record<Mode, string> = { words: 'Words', sentences: 'Sentences' };
 
+interface SavedSpeak {
+  mode: Mode;
+  words: number;
+  sentences: number;
+}
+
 export default function PronunciationCheck({ phoneme, onProductionRecorded }: PronunciationCheckProps) {
-  const [mode, setMode] = useState<Mode>('words');
   // Rotate through the phoneme's example words or sentences so the learner
-  // produces the sound in different positions. Keyed by sound and mode so a
-  // switch restarts at the first item without an effect.
-  const posKey = `${phoneme.symbol}:${mode}`;
-  const [pos, setPos] = useState({ key: posKey, idx: 0 });
-  const idx = pos.key === posKey ? pos.idx : 0;
-  const player = useWordPlayer();
+  // produces the sound in different positions. Each mode keeps its own place.
+  const memoryKey = `speak:${phoneme.symbol}`;
+  const [saved, setSaved] = useState<SavedSpeak>(
+    () => loadLabState<SavedSpeak>(memoryKey) ?? { mode: 'words', words: 0, sentences: 0 },
+  );
+  useEffect(() => {
+    saveLabState(memoryKey, saved);
+  }, [memoryKey, saved]);
+  const mode = saved.mode;
+  const idx = saved[mode];
+  const player = useWordPlayer(phoneme.symbol);
   const sentences = phoneme.sentences ?? [];
   const voice = useSentenceVoice(sentences);
   const isSentence = mode === 'sentences' && sentences.length > 0;
@@ -33,8 +48,8 @@ export default function PronunciationCheck({ phoneme, onProductionRecorded }: Pr
   const pairWord = isSentence ? null : findPairWord(phoneme.minimalPairs, target);
 
   const handleNext = useCallback(() => {
-    setPos({ key: posKey, idx: (idx + 1) % Math.max(1, items.length) });
-  }, [posKey, idx, items.length]);
+    setSaved((s) => ({ ...s, [mode]: (idx + 1) % Math.max(1, items.length) }));
+  }, [mode, idx, items.length]);
 
   const { play: playVoice, stop: stopVoice } = voice;
   const playSentence = useCallback((rate: number) => {
@@ -44,14 +59,27 @@ export default function PronunciationCheck({ phoneme, onProductionRecorded }: Pr
   function switchMode(next: Mode) {
     stopVoice();
     player.stop();
-    setMode(next);
+    setSaved((s) => ({ ...s, mode: next }));
   }
 
+  // Same keys as the other exercises: Up listens again, Down plays slowly,
+  // Enter moves on, left and right pick Words or Sentences. Space records (see
+  // SpeakAttempt).
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const hasSentences = sentences.length > 0;
+  useExerciseKeys(rootRef, {
+    arrowup: () => (isSentence ? playSentence(0.9) : player.play(target)),
+    arrowdown: isSentence ? () => playSentence(0.6) : undefined,
+    enter: handleNext,
+    arrowleft: hasSentences ? () => switchMode('words') : undefined,
+    arrowright: hasSentences ? () => switchMode('sentences') : undefined,
+  });
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div ref={rootRef} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {sentences.length > 0 && (
         <div role="group" aria-label="Practice with" style={{ display: 'flex', gap: 6 }}>
-          {(['words', 'sentences'] as const).map((m) => (
+          {(['words', 'sentences'] as const).map((m, mi) => (
             <button
               key={m}
               type="button"
@@ -60,7 +88,7 @@ export default function PronunciationCheck({ phoneme, onProductionRecorded }: Pr
               className={mode === m ? 'btn btn-clay' : 'btn btn-ghost'}
               style={{ padding: '4px 12px', fontSize: 12 }}
             >
-              {MODE_LABEL[m]}
+              {MODE_LABEL[m]}<KeyHint>{mi === 0 ? '\u2190' : '\u2192'}</KeyHint>
             </button>
           ))}
         </div>
@@ -79,10 +107,11 @@ export default function PronunciationCheck({ phoneme, onProductionRecorded }: Pr
           </div>
           {!isSentence && (
             <div className="mono" style={{ fontSize: 13, color: 'var(--ink-3)' }}>
-              /{phoneme.symbol}/
+              /{ipaLabel(phoneme.symbol)}/
             </div>
           )}
         </div>
+        {isSentence && <SentenceIpaLine sentence={target} />}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
           <button
             type="button"
@@ -90,7 +119,7 @@ export default function PronunciationCheck({ phoneme, onProductionRecorded }: Pr
             className="btn btn-ghost"
             style={{ padding: '4px 10px', fontSize: 12 }}
           >
-            Listen
+            Listen<KeyHint>{'\u2191'}</KeyHint>
           </button>
           {isSentence && (
             <button
@@ -99,7 +128,7 @@ export default function PronunciationCheck({ phoneme, onProductionRecorded }: Pr
               className="btn btn-ghost"
               style={{ padding: '4px 10px', fontSize: 12 }}
             >
-              Slow
+              Slow<KeyHint>{'\u2193'}</KeyHint>
             </button>
           )}
           {items.length > 1 && (
@@ -123,6 +152,7 @@ export default function PronunciationCheck({ phoneme, onProductionRecorded }: Pr
           >
             {isSentence ? 'Next sentence' : 'Next word'}
             <span aria-hidden="true">&rarr;</span>
+            <KeyHint>Enter</KeyHint>
           </button>
         </div>
         {isSentence && (

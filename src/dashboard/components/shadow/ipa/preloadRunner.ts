@@ -39,6 +39,9 @@ export const EMPTY_PROGRESS: PreloadProgress = {
 
 export type WordOutcome = 'loaded' | 'missing';
 
+// Thrown by a loader when the whole job must stop, not just this item.
+export class PreloadStop extends Error {}
+
 // Network and cache access is injected so the runner can be tested without a
 // browser.
 export interface PreloadDeps {
@@ -49,6 +52,8 @@ export interface PreloadDeps {
   hasSentence: (text: string) => Promise<boolean>;
   // Rejects with an Error when the engine fails.
   loadSentence: (text: string, signal: AbortSignal) => Promise<void>;
+  // Releases what the loaders opened.
+  dispose?: () => Promise<void>;
 }
 
 const CONCURRENCY = 2;
@@ -110,6 +115,7 @@ export async function runPreload(
       if (signal.aborted) return;
       const reason = err instanceof Error ? err.message : String(err);
       p = fail(p, item, reason);
+      if (err instanceof PreloadStop) halt(reason);
       if (item.kind === 'sentence' && ++sentenceFailStreak >= MAX_CONSECUTIVE_SENTENCE_FAILURES) {
         halt(`Stopped after ${MAX_CONSECUTIVE_SENTENCE_FAILURES} failed sentences in a row: ${reason}`);
       }
@@ -127,7 +133,9 @@ export async function runPreload(
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker));
+  // Cambridge is read through one tab and must not get parallel requests.
+  const workers = opts.words && opts.wordSource === 'cambridge' ? 1 : CONCURRENCY;
+  await Promise.all(Array.from({ length: Math.min(workers, items.length) }, worker));
 
   p = {
     ...p,

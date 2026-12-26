@@ -306,7 +306,7 @@ export const DIPHTHONGS_CONTENT: Record<string, PhonemeContent> = {
     ],
     contrastWith: 'eə',
     howTo: [
-      'In US English, say /ɪr/: the vowel /ɪ/ followed by a real r. The RP symbol /ɪə/ has no r.',
+      'Say /ɪr/: the vowel /ɪ/ followed by a real r.',
       'Start with the tongue high and forward, jaw slightly open, like "bit".',
       'Pull the tongue tip back (or bunch it) for the r. Do not touch the roof of the mouth.',
       'Keep the sound long and keep the r at the end.',
@@ -314,7 +314,7 @@ export const DIPHTHONGS_CONTENT: Record<string, PhonemeContent> = {
     commonMistakes: [
       'Dropping the r ("beer" like "bia"). US speakers pronounce the r.',
       'Using a long /iː/ with no r, so "near" sounds like "knee-uh". Use a short /ɪ/ plus r.',
-      'Mixing it with /eə/ ("hear" and "hair" sound the same). Keep the vowel high and front.',
+      'Mixing it with /er/ ("hear" and "hair" sound the same). Keep the vowel high and front.',
     ],
   },
 
@@ -364,7 +364,7 @@ export const DIPHTHONGS_CONTENT: Record<string, PhonemeContent> = {
     ],
     contrastWith: 'ɪə',
     howTo: [
-      'In US English, say /er/: the vowel /ɛ/ followed by a real r. The RP symbol /eə/ has no r.',
+      'Say /er/: the vowel /e/ followed by a real r.',
       'Start with the tongue mid-front and the jaw half open, like "bed".',
       'Pull the tongue tip back (or bunch it) for the r while you keep the jaw steady.',
       'Keep the sound long and keep the r at the end.',
@@ -409,7 +409,7 @@ export const DIPHTHONGS_CONTENT: Record<string, PhonemeContent> = {
     ],
     contrastWith: 'eə',
     howTo: [
-      'In US English, say /ʊr/: the vowel /ʊ/ followed by a real r. The RP symbol /ʊə/ has no r.',
+      'Say /ʊr/: the vowel /ʊ/ followed by a real r.',
       'Start with the lips rounded and relaxed and the tongue high and back, like "book".',
       'Pull the tongue tip back for the r. Keep the lips a little rounded.',
       'Keep it short and tense. Many US speakers say /ɔr/ in tour, poor and sure, and that is common.',

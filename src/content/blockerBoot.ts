@@ -11,6 +11,7 @@ import type { FeedBudgetState, Settings } from '@/common/types';
 import { STORAGE_KEYS } from '@/common/types';
 import { getRawFeedBudget, getSettings } from '@/common/storage';
 import { startFeedPause, updateFeedPause } from './feedPause';
+import { getYtFilterState, startYoutubeLanguage, updateYoutubeLanguage } from './youtubeLanguage';
 import {
   getBlockedCount,
   getBlockedCounts,
@@ -36,6 +37,8 @@ async function boot() {
     if (!isExtensionContextInvalidated(error)) console.error('[ScrollLearn] Blocker failed to load settings:', error);
     return;
   }
+  // First, because its cards must be decided before the first paint.
+  startYoutubeLanguage(settings);
   startBlocker(settings);
   // Independent of the blocker and its ignore list.
   startFeedPause(settings, feedBudget);
@@ -54,6 +57,7 @@ async function boot() {
     getSettings().then((next) => {
       updateBlocker(next);
       updateFeedPause(next);
+      updateYoutubeLanguage(next);
     }).catch((error) => {
       if (!isExtensionContextInvalidated(error)) console.error('[ScrollLearn] Blocker failed to reload settings:', error);
     });
@@ -67,6 +71,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === 'get_blocker_sample') {
     sendResponse({ sample: getBlockerSample() });
+    return false;
+  }
+  if (message?.type === 'get_yt_filter_state') {
+    sendResponse(getYtFilterState());
     return false;
   }
   return false;

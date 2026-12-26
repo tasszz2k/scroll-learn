@@ -11,12 +11,13 @@ import {
   type PreloadSentenceEngine,
 } from './preloadPlan';
 import type { PreloadProgress } from './preloadRunner';
+import { useCachedCounts } from './useCachedCounts';
 import { useSoundPreloaded, type PreloadJob } from './usePreload';
 
 // Flash v2.5 bills about half a credit per character.
 const ELEVEN_CREDITS_PER_CHAR = 0.5;
 
-const WORD_SOURCE_IDS: AudioSourceId[] = ['mw', 'oxford', 'google-us', 'opendict', 'google-gb'];
+const WORD_SOURCE_IDS: AudioSourceId[] = ['cambridge', 'mw', 'oxford', 'google-us', 'opendict'];
 
 const ENGINE_LABEL: Record<PreloadSentenceEngine, string> = {
   'elevenlabs-api': 'ElevenLabs',
@@ -126,6 +127,9 @@ export default function PreloadPanel({ job }: { job: PreloadJob }) {
     return () => { cancelled = true; };
   }, []);
 
+  const cached = useCachedCounts(progress);
+  const totalWords = useMemo(() => buildPreloadItems(PHONEMES, { words: true, sentences: false }).length, []);
+
   const set = (patch: Partial<PreloadOptions>) => setOptions({ ...options, ...patch });
 
   const all = useMemo(() => buildPreloadItems(PHONEMES, options), [options]);
@@ -139,7 +143,9 @@ export default function PreloadPanel({ job }: { job: PreloadJob }) {
       value: id,
       label: SOURCE_LABELS[id],
       disabled: id === 'mw' && !hasMwKey,
-      hint: id === 'mw' && !hasMwKey ? 'Add a Learner\'s API key in Settings' : undefined,
+      hint: id === 'mw' && !hasMwKey
+        ? 'Add a Learner\'s API key in Settings'
+        : `${cached.words[id] ?? 0} of ${totalWords} cached`,
     })),
   ];
   const engineOptions: SelectOption<PreloadSentenceEngine>[] = [
@@ -151,6 +157,14 @@ export default function PreloadPanel({ job }: { job: PreloadJob }) {
   ];
 
   async function loadAll() {
+    if (options.words && options.wordSource === 'cambridge') {
+      const ok = await confirm({
+        title: 'Load Cambridge words',
+        message: `This opens up to ${wordCount} Cambridge word pages in a background tab, one every few seconds. It can take two hours or more. Their terms do not allow bulk download, and they can block your browser. Keep the sounds for your own study only.`,
+        confirmLabel: 'Load',
+      });
+      if (!ok) return;
+    }
     if (options.sentences && options.sentenceEngine === 'elevenlabs-api') {
       const credits = Math.round(chars * ELEVEN_CREDITS_PER_CHAR);
       const ok = await confirm({
@@ -205,9 +219,14 @@ export default function PreloadPanel({ job }: { job: PreloadJob }) {
           />
           <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>{sentenceCount} sentences, {chars} characters</span>
         </div>
+        <div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)', lineHeight: 1.7 }}>
+          <div>Cached words: {WORD_SOURCE_IDS.map((id) => `${SOURCE_LABELS[id]} ${cached.words[id] ?? 0}`).join(' \u00b7 ')}</div>
+          <div>Cached sentences: {engineOptions.map((o) => `${ENGINE_LABEL[o.value]} ${cached.sentences[o.value] ?? 0}`).join(' \u00b7 ')}</div>
+        </div>
         <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5 }}>
           Nothing loads until you press a button. Items already cached are skipped, so you can run it again.
           Merriam-Webster stops at its daily limit and you can continue the next day.
+          Cambridge opens a background tab and stops if the site refuses.
           Keep this tab open while it loads.
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

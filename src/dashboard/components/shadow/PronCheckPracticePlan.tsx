@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ipaLabel } from '../../../common/pronAudio/ipa';
 import type { PronCheckRun } from '../../../common/types';
 import {
   aggregateProblemPhonemes,
@@ -128,7 +129,7 @@ export default function PronCheckPracticePlan({ runs, onDrillPhoneme }: PronChec
                           type="button"
                           onClick={() => onDrillPhoneme?.(sym)}
                           className="mono"
-                          title={onDrillPhoneme ? `Drill /${sym}/ in the Foundation tab` : `/${sym}/`}
+                          title={onDrillPhoneme ? `Drill /${ipaLabel(sym)}/ in the Foundation tab` : `/${ipaLabel(sym)}/`}
                           style={{
                             padding: '0 6px',
                             fontSize: 11,
@@ -139,7 +140,7 @@ export default function PronCheckPracticePlan({ runs, onDrillPhoneme }: PronChec
                             cursor: onDrillPhoneme ? 'pointer' : 'default',
                           }}
                         >
-                          /{sym}/
+                          /{ipaLabel(sym)}/
                         </button>
                       ))}
                     </span>
@@ -175,7 +176,7 @@ export default function PronCheckPracticePlan({ runs, onDrillPhoneme }: PronChec
                   }}
                 >
                   <span className="mono" style={{ fontSize: 16, fontWeight: 700, color: 'var(--clay-deep, #b1502d)' }}>
-                    /{p.symbol}/
+                    /{ipaLabel(p.symbol)}/
                   </span>
                   <span className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>
                     {p.count}× · {lastSeenLabel(p.lastRunIndex, runs.length)}
@@ -187,7 +188,7 @@ export default function PronCheckPracticePlan({ runs, onDrillPhoneme }: PronChec
                       onClick={() => onDrillPhoneme(p.symbol)}
                       className="btn btn-ghost"
                       style={{ padding: '2px 10px', fontSize: 11 }}
-                      title={`Drill /${p.symbol}/ in the Foundation tab`}
+                      title={`Drill /${ipaLabel(p.symbol)}/ in the Foundation tab`}
                     >
                       Drill
                     </button>

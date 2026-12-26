@@ -125,7 +125,7 @@ export const VOWELS_OTHER_CONTENT: Record<string, PhonemeContent> = {
       {
         pattern: 'o',
         examples: ['love', 'come', 'mother', 'money'],
-        note: 'Common in everyday words. The o is not said as /ɒ/ or /oʊ/.',
+        note: 'Common in everyday words. The o is not said as /ɑː/ or /oʊ/.',
         exceptions: ['go', 'home', 'hot', 'stop'],
       },
       {
@@ -252,23 +252,22 @@ export const VOWELS_OTHER_CONTENT: Record<string, PhonemeContent> = {
     commonMistakes: [
       'Saying a separate vowel and then r, such as "bu-rd". Say one r-colored sound.',
       'Dropping the r and saying a plain /ə/ or /ɔː/. Add the curled tongue.',
-      'Saying /ɔː/ for /ɜː/, so "bird" sounds like "board". Round your lips less.',
+      'Saying /ɔː/ for /ɝː/, so "bird" sounds like "board". Round your lips less.',
     ],
   },
 
   'ɔː': {
     exampleWords: [
-      'law', 'saw', 'all', 'talk', 'call', 'walk', 'thought', 'door',
-      'four', 'short', 'born', 'horse', 'floor', 'pork', 'cord',
+      'law', 'saw', 'all', 'talk', 'call', 'walk', 'thought', 'caught', 'bought', 'draw', 'ball', 'fall', 'small', 'long', 'dog',
     ],
     minimalPairs: [
-      ['born', 'barn'],
-      ['cord', 'card'],
-      ['pork', 'park'],
-      ['port', 'part'],
-      ['form', 'farm'],
-      ['core', 'car'],
-      ['tore', 'tar'],
+      ['law', 'low'],
+      ['saw', 'so'],
+      ['ball', 'bowl'],
+      ['call', 'coal'],
+      ['dog', 'dug'],
+      ['long', 'lung'],
+      ['caught', 'cut'],
     ],
     spellingPatterns: [
       {
@@ -280,7 +279,7 @@ export const VOWELS_OTHER_CONTENT: Record<string, PhonemeContent> = {
       {
         pattern: 'al, all',
         examples: ['all', 'call', 'talk', 'walk'],
-        note: 'Common. Some US speakers say /ɑ/ here.',
+        note: 'Common. Some US speakers say /ɑː/ here.',
         exceptions: ['shall', 'salad', 'half', 'calm'],
       },
       {
@@ -289,73 +288,22 @@ export const VOWELS_OTHER_CONTENT: Record<string, PhonemeContent> = {
         note: 'A small group of past-tense words.',
         exceptions: ['though', 'through', 'rough', 'laugh'],
       },
-      {
-        pattern: 'or, ore, oor, our, oar',
-        examples: ['short', 'born', 'horse', 'door', 'four', 'floor'],
-        note: 'Very common. In US English the vowel is followed by an r sound.',
-        exceptions: ['word', 'work', 'doctor', 'tour'],
-      },
     ],
     contrastWith: 'ɑː',
     howTo: [
       'Open your mouth a little. Pull your tongue back and keep it mid-low.',
       'Round your lips into a loose circle.',
       'Hold the sound longer than a short vowel.',
-      'Before r, add the r sound at the end and keep the lips round.',
     ],
     commonMistakes: [
-      'Saying /ɑː/ for /ɔː/ before r, so "born" sounds like "barn". Round your lips.',
       'Saying /oʊ/ with a slide, so "law" sounds like "low". Keep the vowel steady.',
-      'Dropping the r in "door" or "four". US English keeps the r.',
-    ],
-  },
-
-  'ɒ': {
-    exampleWords: [
-      'hot', 'lot', 'top', 'not', 'stop', 'box', 'job', 'clock',
-      'rock', 'pot', 'body', 'doctor', 'want', 'watch',
-    ],
-    minimalPairs: [
-      ['hot', 'hut'],
-      ['lock', 'luck'],
-      ['not', 'nut'],
-      ['shot', 'shut'],
-      ['cot', 'cut'],
-      ['dock', 'duck'],
-      ['stock', 'stuck'],
-    ],
-    spellingPatterns: [
-      {
-        pattern: 'o',
-        examples: ['hot', 'lot', 'top', 'stop', 'box', 'clock'],
-        note: 'The main spelling. One o between consonants. US speakers say /ɑ/ here, not RP /ɒ/.',
-        exceptions: ['love', 'son', 'go', 'women'],
-      },
-      {
-        pattern: 'a after w or qu',
-        examples: ['want', 'watch', 'swan', 'wasp'],
-        note: 'The letter a says the same open sound after w.',
-        exceptions: ['wag', 'wax', 'water'],
-      },
-    ],
-    contrastWith: 'ʌ',
-    howTo: [
-      'US English uses /ɑ/ for this sound. Open your mouth wide and drop your jaw.',
-      'Keep your lips relaxed, not rounded. RP rounds them, US does not.',
-      'Pull your tongue low and slightly back.',
-      'Say it short in words like "hot" and "stop".',
-    ],
-    commonMistakes: [
-      'Saying /ʌ/ (hut) for /ɑ/ (hot). Open your mouth wider.',
-      'Rounding the lips like RP /ɒ/. In US English keep the lips relaxed.',
-      'Saying /ɔː/ (law) for words like "hot". The vowel is not round.',
+      'Saying /ʌ/, so "dog" sounds like "dug". Round your lips.',
     ],
   },
 
   'ɑː': {
     exampleWords: [
-      'car', 'far', 'star', 'start', 'park', 'hard', 'heart', 'large',
-      'farm', 'dark', 'art', 'father', 'calm', 'palm', 'spa',
+      'hot', 'stop', 'box', 'doctor', 'watch', 'father', 'calm', 'palm', 'spa', 'clock', 'rock', 'lot', 'top', 'job', 'shop',
     ],
     minimalPairs: [
       ['sock', 'suck'],
@@ -366,12 +314,6 @@ export const VOWELS_OTHER_CONTENT: Record<string, PhonemeContent> = {
       ['box', 'bucks'],
     ],
     spellingPatterns: [
-      {
-        pattern: 'ar',
-        examples: ['car', 'far', 'star', 'start', 'park', 'hard', 'farm'],
-        note: 'The most common spelling. In US English you hear the vowel and then an r sound.',
-        exceptions: ['war', 'warm', 'quarter', 'dollar'],
-      },
       {
         pattern: 'a',
         examples: ['father', 'spa', 'pasta'],
@@ -385,10 +327,16 @@ export const VOWELS_OTHER_CONTENT: Record<string, PhonemeContent> = {
         exceptions: ['walk', 'talk', 'half'],
       },
       {
-        pattern: 'ear',
-        examples: ['heart'],
-        note: 'Only one common word.',
-        exceptions: ['hear', 'bear', 'learn'],
+        pattern: 'o',
+        examples: ['hot', 'lot', 'top', 'stop', 'box', 'clock'],
+        note: 'One o between consonants. US English says it as /ɑː/.',
+        exceptions: ['love', 'son', 'go', 'women'],
+      },
+      {
+        pattern: 'a after w or qu',
+        examples: ['want', 'watch', 'swan', 'wasp'],
+        note: 'The letter a says the same open sound after w.',
+        exceptions: ['wag', 'wax', 'water'],
       },
     ],
     contrastWith: 'ʌ',
@@ -396,12 +344,11 @@ export const VOWELS_OTHER_CONTENT: Record<string, PhonemeContent> = {
       'Open your mouth wide, as for a doctor.',
       'Keep your lips relaxed and flat. Do not round them.',
       'Pull your tongue low and back in your mouth.',
-      'Hold it longer than /ʌ/. Before r, add the r sound after the vowel.',
+      'Hold it longer than /ʌ/.',
     ],
     commonMistakes: [
       'Saying /ʌ/ (cup) for /ɑː/. Open your jaw wider.',
       'Saying /æ/ (cat) for /ɑː/, with the tongue too far forward. Pull it back.',
-      'Dropping the r in "car" and "start". US English keeps the r.',
     ],
   },
 };

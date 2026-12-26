@@ -146,6 +146,56 @@ export const DEFAULT_FOCUS_TITLE_RULES: FocusTitleRule[] = [
   { id: 'default-google-search', kind: 'title', pattern: '^.* - Google Search$', replacement: 'Google Search', enabled: true },
 ];
 
+// A YouTube channel in the block or allow list. Every field is optional
+// because surfaces differ in what they show: related-video cards carry only
+// the name, search cards also the handle, the watch page all three.
+export interface YtChannelRule {
+  id?: string; // "UC..."
+  handle?: string; // Stored with the leading "@", percent-decoded
+  name?: string; // As displayed
+}
+
+export type YtChannelList = 'blocked' | 'allowed' | 'none';
+
+// Letters that French, Portuguese and English do not use: a-breve, d-stroke,
+// o-horn, u-horn and the Vietnamese tone-mark block.
+export const DEFAULT_YT_TITLE_PATTERN = '[\u0103\u0111\u01A1\u01B0\\u1EA0-\\u1EF9]';
+
+// Channel names are short, so they also accept a, e and o with circumflex.
+// This finds more channels, at the cost of some French or Portuguese names
+// that the allow list has to correct.
+export const DEFAULT_YT_CHANNEL_PATTERN =
+  '[\u0103\u00E2\u0111\u00EA\u00F4\u01A1\u01B0\\u1EA0-\\u1EF9]';
+
+// Unaccented Vietnamese phrases. Two-word phrases where one word alone could
+// be English or a name. "vietnam" is left out: English videos use it.
+export const DEFAULT_YT_KEYWORDS: string[] = [
+  'vietsub',
+  'thuyet minh',
+  'long tieng',
+  'tin tuc',
+  'tin nong',
+  'thoi su',
+  'phim hay',
+  'phim bo',
+  'phim le',
+  'review phim',
+  'tap cuoi',
+  'tron bo',
+  'nhac tre',
+  'nhac vang',
+  'nhac song',
+  'lien khuc',
+  'cai luong',
+  'truyen ma',
+  'bong da',
+  'giai tri',
+  'thieu nhi',
+  'tieng viet',
+  'mon ngon',
+  'du lich',
+];
+
 export type IpaPlanPace = 'quick' | 'average' | 'careful';
 
 // Inputs of the IPA path finish-date planner (Foundation > Path).
@@ -181,6 +231,7 @@ export interface Settings {
   hideInstagramSponsored: boolean;
   hideInstagramSuggested: boolean;
   hideYouTubeShorts: boolean;
+  hideYouTubePlayables: boolean;
   hideFacebookStrangers: boolean;
   hideInstagramStrangers: boolean;
   hideByKeyword: boolean;
@@ -198,6 +249,17 @@ export interface Settings {
   // Used to keep the blocker out of pages that look like a feed but are not
   // (Facebook Messenger at facebook.com/messages, etc.).
   blockerIgnoredUrls: string[];
+  // YouTube "English only" filter. Off by default, because it hides videos
+  // that other users of the extension want to see. Flat keys, because
+  // storage.getSettings merges defaults only at the top level.
+  ytEnglishOnly: boolean;
+  ytTitlePattern: string; // Regex source; an invalid one falls back to the default
+  ytChannelPattern: string;
+  ytVietnameseKeywords: string[];
+  ytBlockedChannels: YtChannelRule[]; // Change through yt_set_channel_rule outside Settings
+  ytAllowedChannels: YtChannelRule[];
+  ytWatchCover: boolean; // Cover the player when a Vietnamese video opens
+  ytFilterDebug: boolean;
   // Messenger (facebook.com/messages). Independent of the blocker, which is
   // ignored on Messenger by default via blockerIgnoredUrls.
   messengerFocusMode: boolean; // Hide Facebook's top bar inside the chats
@@ -257,6 +319,7 @@ export interface Settings {
   noteToastDurationSeconds: number;
   // Speak mode
   autoSpeakAnswer: boolean; // Default true. Auto-pronounce the correct answer on success/retry-success.
+  answerSounds: boolean; // Default true. Sound effect on a right or wrong answer.
   // Hugging Face access token used by the 'kokoro-api' TTS provider to call
   // the hexgrad/Kokoro-TTS Space directly via its Gradio queue API.
   kokoroApiToken: string;
@@ -271,6 +334,8 @@ export interface Settings {
   // Word audio sources in play order. A source left out is never tried by
   // the automatic chain (the Sound dropdown can still pick it by hand).
   pronSourceOrder: string[];
+  // Set once a saved order from before the Cambridge source has gained it.
+  pronCambridgeMigrated: boolean;
   // Whether the Shadow player exposes the in-browser 'kokoro-local' engine.
   // Disabled by default because it carries a one-time ~92 MB model download
   // and only WebGPU/WASM-capable browsers run it smoothly. When false, the
@@ -294,6 +359,8 @@ export interface Settings {
   ipaPathTipDismissed: boolean;
   // Finish-date planner inputs for the learning path.
   ipaPlan: IpaPlanSettings;
+  // Page the popup's Dashboard button opens.
+  dashboardStartPage: DashboardStartPage;
   // Free-form personal context sent as systemInstruction with every API call
   // (and prepended to the first turn on web fallback). Lets the tutor adapt
   // to the learner's mother tongue, level, goals, and preferred feedback style.
@@ -376,12 +443,21 @@ export const DEFAULT_SETTINGS: Settings = {
   hideInstagramSponsored: true,
   hideInstagramSuggested: true,
   hideYouTubeShorts: true,
+  hideYouTubePlayables: true,
   hideFacebookStrangers: true,
   hideInstagramStrangers: true,
   hideByKeyword: true,
   blockerNetworkSignals: true,
   blockerDebugCopyButtons: false,
   blockerIgnoredUrls: ['facebook.com/messages', 'facebook.com/marketplace/messages'],
+  ytEnglishOnly: false,
+  ytTitlePattern: DEFAULT_YT_TITLE_PATTERN,
+  ytChannelPattern: DEFAULT_YT_CHANNEL_PATTERN,
+  ytVietnameseKeywords: [...DEFAULT_YT_KEYWORDS],
+  ytBlockedChannels: [],
+  ytAllowedChannels: [],
+  ytWatchCover: true,
+  ytFilterDebug: false,
   messengerFocusMode: false,
   messengerTheme: 'default',
   messengerHideChatList: false,
@@ -417,16 +493,19 @@ export const DEFAULT_SETTINGS: Settings = {
   noteAutoTranslate: true,
   noteToastDurationSeconds: 10,
   autoSpeakAnswer: true,
+  answerSounds: true,
   kokoroApiToken: '',
   elevenLabsApiKey: '',
   mwLearnersApiKey: '',
-  pronSourceOrder: ['mw', 'oxford', 'google-us', 'opendict', 'google-gb'],
+  pronCambridgeMigrated: false,
+  pronSourceOrder: ['cambridge', 'mw', 'oxford', 'google-us', 'opendict'],
   enableKokoroLocal: false,
   geminiApiKey: '',
   pronCheckEngine: 'local',
   pronEngineMigrated: false,
   ipaPathTipDismissed: false,
   ipaPlan: DEFAULT_IPA_PLAN,
+  dashboardStartPage: '',
   geminiPersonalContext: '',
   geminiPreferredModel: 'auto',
   geminiAutoStrategy: 'volume',
@@ -446,6 +525,7 @@ export type TranslateLang = 'en' | 'vi';
 // helpers from a single place.
 export type { DictionarySense, PartOfSpeech } from './translate';
 export type { DerivedForm } from './wordFamily';
+import type { DashboardStartPage } from './dashboardPages';
 import type { DictionarySense } from './translate';
 import type { DerivedForm } from './wordFamily';
 
@@ -854,6 +934,16 @@ export interface ShadowScript {
   createdAt: number;
 }
 
+// A word the learner got wrong in a listening question. Kept per sound inside
+// IpaProgressEntry so it rides along with the existing save, sync and backup.
+export interface IpaMissedWord {
+  word: string;          // the word that played
+  picked: string;        // the wrong choice: a word, or "/ɪ/" for a which-sound question
+  count: number;         // times missed
+  lastMissedAt: number;  // Unix ms
+  rightInRow: number;    // correct answers since the last miss
+}
+
 // Per-phoneme reception (listening) and production (speaking) accuracy. New
 // optional fields default to undefined for entries written before they
 // existed; readers must treat undefined the same as 0.
@@ -863,8 +953,11 @@ export interface IpaProgressEntry {
   lastSeen: number;           // Unix ms
   productionCorrect?: number; // speaking-tab passes
   productionTotal?: number;   // speaking-tab attempts
+  dictationCorrect?: number;  // Type it sentences right on the first try
+  dictationTotal?: number;    // Type it sentences finished
   firstSeen?: number;         // Unix ms; set on first ever record
   masteredAt?: number;        // Unix ms; set once when isMastered first flips true
+  missedWords?: IpaMissedWord[]; // listening misses still to clear; absent on old saves
 }
 
 export type IpaProgress = Record<string, IpaProgressEntry>;
@@ -1141,7 +1234,25 @@ export interface FocusApplyTitleRuleMessage {
   rule: FocusTitleRule;
 }
 
+export interface SaveCambridgeClipMessage {
+  type: 'save_cambridge_clip';
+  word: string;
+  base64: string;
+  mime: string;
+}
+
+// Moves one channel to a list, or out of both with 'none'. Responds with the
+// updated Settings. The popup, the watch cover and the block button use this
+// instead of set_settings, so they never write back a stale list.
+export interface YtSetChannelRuleMessage {
+  type: 'yt_set_channel_rule';
+  channel: YtChannelRule;
+  list: YtChannelList;
+}
+
 export type Message =
+  | SaveCambridgeClipMessage
+  | YtSetChannelRuleMessage
   | GetNextCardMessage
   | CardAnsweredMessage
   | BatchImportMessage

@@ -51,7 +51,10 @@ export default function WordSoundNote({ player, word, hideCheck }: WordSoundNote
         </span>
       )}
       {active && player.missed && (
-        <span>{sourceLabel(player.missed)} has no clip for this word. Playing the browser voice.</span>
+        <span>
+          {sourceLabel(player.missed)} has no clip for this word. Playing {player.source === 'tts' ? 'the browser voice' : sourceLabel(player.source!)}.
+          {player.missed === 'cambridge' && ' Open the word on Cambridge once to save it.'}
+        </span>
       )}
       {active && creditText && <span>{creditText}</span>}
       {!hideCheck && <a href={cambridgeUrl(lower)} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--clay-deep, #b1502d)' }}>

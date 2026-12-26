@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ipaLabel } from '../../../common/pronAudio/ipa';
 import {
   getEnglishVoices,
   pickVoicesForSpeakers,
@@ -1384,7 +1385,7 @@ export default function ShadowPlayer({
                             onDrillPhoneme?.(sym);
                           }}
                           className="mono"
-                          title={onDrillPhoneme ? `Drill /${sym}/ in the Foundation tab` : `Focus phoneme: /${sym}/`}
+                          title={onDrillPhoneme ? `Drill /${ipaLabel(sym)}/ in the Foundation tab` : `Focus phoneme: /${ipaLabel(sym)}/`}
                           style={{
                             padding: '1px 8px',
                             fontSize: 11,
@@ -1395,7 +1396,7 @@ export default function ShadowPlayer({
                             cursor: onDrillPhoneme ? 'pointer' : 'default',
                           }}
                         >
-                          /{sym}/
+                          /{ipaLabel(sym)}/
                         </button>
                       ))}
                       {getTTSProvider(providerId).cacheable && (

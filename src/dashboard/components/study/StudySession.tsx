@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import type { Card, Deck, Grade, Settings } from '@/common/types';
 import { gradeAnswer } from '@/common/grading';
+import { playAnswerSound } from '../../../common/answerSound';
 import EditorialHeader from '../EditorialHeader';
 import QuizCard from './QuizCard';
 import { shuffleArray } from './utils';
@@ -175,6 +176,7 @@ export default function StudySession({ decks, cards, settings, onDataChange, onS
   async function handleAnswer(userAnswer: string | number | number[]) {
     if (!currentCard) return;
     const grade = gradeAnswer(currentCard, userAnswer, settings);
+    playAnswerSound(grade >= 2, settings.answerSounds);
     setLastGrade(grade);
     setLastAnswer(userAnswer);
 

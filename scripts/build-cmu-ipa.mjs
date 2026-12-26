@@ -9,7 +9,7 @@
 // Output shape: word -> IPA string, or word -> [main, variant, variant] when
 // the dictionary has more than one distinct pronunciation (max 3 strings).
 // IPA has no slashes. The symbols are chosen so normalizeIpa() in
-// src/common/pronAudio/ipa.ts maps them into the 44 symbols of phonemes.ts.
+// src/common/pronAudio/ipa.ts maps them into the symbols of phonemes.ts.
 //
 // One deliberate deviation: CMU writes the NEAR and POOR vowels as IY R and
 // UW R (here, poor) but ordinary dictionaries write /ɪr/ and /ʊr/. We emit

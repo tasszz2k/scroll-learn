@@ -52,8 +52,8 @@ export const APPROXIMANTS_CONTENT: Record<string, PhonemeContent> = {
 
   'r': {
     exampleWords: [
-      'red', 'run', 'road', 'right', 'very', 'rain', 'around', 'story',
-      'carry', 'bring', 'car', 'grass', 'fry', 'correct',
+      'red', 'run', 'road', 'right', 'very', 'rain', 'around', 'rabbit',
+      'carry', 'bring', 'bread', 'grass', 'fry', 'correct',
     ],
     minimalPairs: [
       ['right', 'light'],
@@ -69,7 +69,7 @@ export const APPROXIMANTS_CONTENT: Record<string, PhonemeContent> = {
     spellingPatterns: [
       {
         pattern: 'r',
-        examples: ['red', 'run', 'road', 'very', 'car', 'bring'],
+        examples: ['red', 'run', 'road', 'very', 'bread', 'bring'],
         note: 'In US English, r is pronounced in every position, also at the end of a word.',
       },
       {

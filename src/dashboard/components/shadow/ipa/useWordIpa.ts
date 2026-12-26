@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { lookupIpa } from '../../../../common/pronAudio/ipaSources';
-import { normalizeIpa } from '../../../../common/pronAudio/ipa';
+import { displayIpa } from '../../../../common/pronAudio/ipa';
 
 // word -> US IPA. undefined while loading, null when none was found, so a
 // missing word never blocks the screen.
@@ -17,7 +17,7 @@ export function useWordIpa(words: string[]): WordIpaMap {
       void lookupIpa(w)
         .then((found) => {
           if (cancelled) return;
-          setIpa((prev) => ({ ...prev, [w]: found.main ? normalizeIpa(found.main.ipa) : null }));
+          setIpa((prev) => ({ ...prev, [w]: found.main ? displayIpa(found.main.ipa) : null }));
         })
         .catch(() => {
           if (!cancelled) setIpa((prev) => ({ ...prev, [w]: null }));

@@ -113,12 +113,13 @@ async function mwStep(word: string, deps: ResolveDeps): Promise<Step | null> {
 
 async function buildSteps(word: string, deps: ResolveDeps): Promise<Step[]> {
   const one = (u: string | null) => async (): Promise<Candidate[]> => (u ? [{ url: u }] : []);
-  const steps: Step[] = [];
+  // Cache only: see cambridge.ts.
+  const steps: Step[] = [{ source: 'cambridge', candidates: async () => [] }];
   const mw = await mwStep(word, deps);
   if (mw) steps.push(mw);
   steps.push(
     { source: 'oxford', candidates: one(oxfordUrl(word)) },
-    { source: 'google-us', candidates: one(googleUrl(word, 'us')) },
+    { source: 'google-us', candidates: one(googleUrl(word)) },
     {
       source: 'opendict',
       candidates: async () => {
@@ -129,7 +130,6 @@ async function buildSteps(word: string, deps: ResolveDeps): Promise<Step[]> {
           .map((a) => ({ url: a.url, credit: a.credit }));
       },
     },
-    { source: 'google-gb', candidates: one(googleUrl(word, 'gb')) },
   );
   return steps;
 }
@@ -142,6 +142,12 @@ export function applySourceOrder<T extends { source: string }>(steps: T[], order
     if (step && !out.includes(step)) out.push(step);
   }
   return out;
+}
+
+// The learner's order, starting with the source that follows `id`.
+export function startAfter(order: string[], id: string): string[] {
+  const i = order.indexOf(id);
+  return i < 0 ? order : [...order.slice(i + 1), ...order.slice(0, i)];
 }
 
 async function fetchClip(url: string, deps: ResolveDeps): Promise<Blob | null> {
@@ -162,13 +168,16 @@ export async function resolveWordAudio(
   deps: ResolveDeps = defaultResolveDeps(),
   // A forced source is a deliberate pick, so it ignores the failure memory.
   only?: AudioSourceId,
+  // Fallback when that source had nothing: continue with the next one.
+  after?: AudioSourceId,
 ): Promise<ResolvedAudio | null> {
   const word = normalizeWord(rawWord);
   if (!word) return null;
 
   const all = await buildSteps(word, deps);
   const order = only ? null : await (deps.getOrder?.() ?? Promise.resolve(DEFAULT_SOURCE_ORDER)).catch(() => DEFAULT_SOURCE_ORDER);
-  for (const step of order ? applySourceOrder(all, order) : all) {
+  const steps = order ? applySourceOrder(all, after ? startAfter(order, after) : order) : all;
+  for (const step of steps) {
     if (only && step.source !== only) continue;
     const cacheKey = `${step.source}|${word}`;
 
@@ -177,6 +186,9 @@ export async function resolveWordAudio(
       const credit = step.source === 'opendict' ? await deps.getCredit?.(cacheKey).catch(() => null) : null;
       return { blob: cached.blob, source: step.source, ...(credit ? { credit } : {}) };
     }
+
+    // A miss is not a failure: the clip appears as soon as the page is visited.
+    if (step.source === 'cambridge') continue;
 
     const negUntil = await deps.store.getNegative(cacheKey);
     if (!only && negUntil !== null && negUntil > deps.now()) continue;

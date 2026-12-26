@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ipaLabel } from '../../../../common/pronAudio/ipa';
+import DictationTab from './DictationTab';
 import IpaDrill from './IpaDrill';
+import { loadLabState, saveLabState } from './labMemory';
 import { getPhonemeVideo } from './phonemeVideos';
 import type { Phoneme } from './phonemes';
 import PronunciationCheck from './PronunciationCheck';
@@ -17,7 +20,7 @@ interface PhonemeLabProps {
   initialTab?: LabTab;
 }
 
-export type LabTab = 'watch' | 'listen' | 'spelling' | 'speak';
+export type LabTab = 'watch' | 'listen' | 'dictation' | 'spelling' | 'speak';
 
 interface MasteryBadge {
   label: string;
@@ -55,9 +58,9 @@ function masteryBadge(state: 'new' | 'practicing' | 'mastered'): MasteryBadge {
 const EXAMPLES_COLLAPSED = 5;
 
 export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabProps) {
-  const { progress, recordProduction, recordPracticeToday, isMastered } = useIpaProgress();
+  const { progress, recordProduction, recordDictation, recordPracticeToday, isMastered } = useIpaProgress();
   const entry = progress[phoneme.symbol];
-  const player = useWordPlayer();
+  const player = useWordPlayer(phoneme.symbol);
   const masteryState: 'new' | 'practicing' | 'mastered' = isMastered(phoneme.symbol)
     ? 'mastered'
     : entry && entry.total + (entry.productionTotal ?? 0) > 0
@@ -65,11 +68,15 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
       : 'new';
   const badge = masteryBadge(masteryState);
 
-  // Default tab: Watch when a video exists, Listen otherwise. Stays sticky as
-  // the user clicks around within the lab. The component is unmounted when
-  // the user closes the lab, so the initial state correctly resets per open.
+  // The caller's tab wins, then the tab the learner left open for this sound,
+  // then Watch when a video exists.
   const video = getPhonemeVideo(phoneme.symbol);
-  const [tab, setTab] = useState<LabTab>(initialTab ?? (video ? 'watch' : 'listen'));
+  const [tab, setTab] = useState<LabTab>(
+    () => initialTab ?? loadLabState<LabTab>(`tab:${phoneme.symbol}`) ?? (video ? 'watch' : 'listen'),
+  );
+  useEffect(() => {
+    saveLabState(`tab:${phoneme.symbol}`, tab);
+  }, [phoneme.symbol, tab]);
   const [playing, setPlaying] = useState(false);
   const [showAllExamples, setShowAllExamples] = useState(false);
   const shownExamples = showAllExamples ? phoneme.exampleWords : phoneme.exampleWords.slice(0, EXAMPLES_COLLAPSED);
@@ -98,6 +105,19 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
     },
     [phoneme.symbol, recordProduction],
   );
+
+  const handleDictation = useCallback(
+    (correct: boolean) => {
+      recordDictation(phoneme.symbol, correct);
+    },
+    [phoneme.symbol, recordDictation],
+  );
+
+  const dictationAccuracyPct = useMemo(() => {
+    const total = entry?.dictationTotal ?? 0;
+    if (total === 0) return null;
+    return Math.round(((entry?.dictationCorrect ?? 0) / total) * 100);
+  }, [entry]);
 
   const listenAccuracyPct = useMemo(() => {
     if (!entry || entry.total === 0) return null;
@@ -145,7 +165,7 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
           <div style={{ flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
               <div className="serif" style={{ fontSize: 36, lineHeight: 1, color: 'var(--ink)' }}>
-                /{phoneme.symbol}/
+                /{ipaLabel(phoneme.symbol)}/
               </div>
               <div style={{ fontSize: 14, color: 'var(--ink-2)' }}>{phoneme.name}</div>
               <span
@@ -187,9 +207,10 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
           {([
             { id: 'watch' as LabTab, label: 'Watch' },
             { id: 'listen' as LabTab, label: 'Listen' },
+            { id: 'dictation' as LabTab, label: 'Type it' },
             { id: 'spelling' as LabTab, label: 'Spelling' },
             { id: 'speak' as LabTab, label: 'Speak' },
-          ]).map((t) => {
+          ]).filter((t) => t.id !== 'dictation' || (phoneme.sentences?.length ?? 0) > 0).map((t) => {
             const active = tab === t.id;
             return (
               <button
@@ -217,6 +238,11 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
                 {t.id === 'listen' && listenAccuracyPct != null && (
                   <span className="mono" style={{ marginLeft: 6, fontSize: 10, color: 'var(--ink-4)' }}>
                     {listenAccuracyPct}%
+                  </span>
+                )}
+                {t.id === 'dictation' && dictationAccuracyPct != null && (
+                  <span className="mono" style={{ marginLeft: 6, fontSize: 10, color: 'var(--ink-4)' }}>
+                    {dictationAccuracyPct}%
                   </span>
                 )}
                 {t.id === 'speak' && speakAccuracyPct != null && (
@@ -251,7 +277,7 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
                   {playing ? (
                     <iframe
                       src={`https://www.youtube-nocookie.com/embed/${video.videoId}?autoplay=1&rel=0&playsinline=1`}
-                      title={`Mouth-shape video for /${phoneme.symbol}/`}
+                      title={`Mouth-shape video for /${ipaLabel(phoneme.symbol)}/`}
                       allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                       referrerPolicy="strict-origin-when-cross-origin"
                       style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
@@ -260,7 +286,7 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
                     <button
                       type="button"
                       onClick={() => setPlaying(true)}
-                      aria-label={`Play the mouth-shape video for /${phoneme.symbol}/`}
+                      aria-label={`Play the mouth-shape video for /${ipaLabel(phoneme.symbol)}/`}
                       style={{
                         position: 'absolute',
                         inset: 0,
@@ -344,14 +370,14 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
                   </a>
                   <a
                     href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
-                      `BBC Learning English ${phoneme.symbol} sound pronunciation ${phoneme.name}`,
+                      `American English ${ipaLabel(phoneme.symbol)} sound pronunciation ${phoneme.name}`,
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-ghost"
                     style={{ padding: '4px 10px', fontSize: 11, textDecoration: 'none', color: 'var(--clay-deep, #b1502d)' }}
                   >
-                    Search YouTube for /{phoneme.symbol}/ →
+                    Search YouTube for /{ipaLabel(phoneme.symbol)}/ →
                   </a>
                 </div>
               </div>
@@ -370,13 +396,12 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
                 }}
               >
                 <div>
-                  No mouth-shape video curated for /{phoneme.symbol}/ yet. The mouth-shape hint above is
-                  the quick reference; for a video walkthrough, the BBC Learning English channel covers
-                  every phoneme.
+                  No mouth-shape video curated for /{ipaLabel(phoneme.symbol)}/ yet. The mouth-shape hint above is
+                  the quick reference. For a video walkthrough, search for an American English lesson.
                 </div>
                 <a
                   href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
-                    `BBC Learning English ${phoneme.symbol} sound pronunciation ${phoneme.name}`,
+                    `American English ${ipaLabel(phoneme.symbol)} sound pronunciation ${phoneme.name}`,
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -389,7 +414,7 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
                     color: 'var(--clay-deep, #b1502d)',
                   }}
                 >
-                  Search YouTube for /{phoneme.symbol}/ →
+                  Search YouTube for /{ipaLabel(phoneme.symbol)}/ →
                 </a>
               </div>
             )}
@@ -450,6 +475,8 @@ export default function PhonemeLab({ phoneme, onClose, initialTab }: PhonemeLabP
             <WordCheck />
           </div>
         )}
+
+        {tab === 'dictation' && <DictationTab phoneme={phoneme} onSentenceDone={handleDictation} onSentenceSpoken={handleProduction} />}
 
         {tab === 'spelling' && <SpellingTab phoneme={phoneme} />}
 

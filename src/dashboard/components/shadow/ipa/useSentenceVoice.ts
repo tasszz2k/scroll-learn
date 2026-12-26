@@ -28,7 +28,9 @@ export interface SentenceVoice {
   // False when the engine cannot run now (for example no API key).
   available: Record<TTSProviderId, boolean>;
   status: SentenceVoiceStatus;
-  play: (text: string, rate: number) => void;
+  // onEnd fires when this line finishes or is replaced, so a caller can queue
+  // a repeat.
+  play: (text: string, rate: number, onEnd?: () => void) => void;
   stop: () => void;
 }
 
@@ -125,7 +127,7 @@ export function useSentenceVoice(sentences: readonly string[]): SentenceVoice {
     setSavedProvider(id);
   }, []);
 
-  const play = useCallback((text: string, rate: number) => {
+  const play = useCallback((text: string, rate: number, onDone?: () => void) => {
     handleRef.current?.stop();
     const provider = getTTSProvider(providerId);
     const voiceHint = providerId === 'elevenlabs-api'
@@ -146,6 +148,7 @@ export function useSentenceVoice(sentences: readonly string[]): SentenceVoice {
       onEnd: () => {
         setStatus((s) => (s.kind === 'error' ? s : { kind: 'idle' }));
         if (provider.cacheable) setBump((b) => b + 1);
+        onDone?.();
       },
       onError: (err) => setStatus({ kind: 'error', message: err.message }),
     });

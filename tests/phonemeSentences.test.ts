@@ -12,17 +12,15 @@ const cmu = JSON.parse(
 ) as Record<string, string | string[]>;
 const symbols = PHONEMES.map((p) => p.symbol);
 
-// US has no /ɒ/: CMU writes LOT words with ɑ (hot) or ɔ (dog).
-const US_MATCHES: Record<string, string[]> = { 'ɒ': ['ɒ', 'ɑː', 'ɔː'] };
-
 // A word counts when any of its pronunciations holds the sound. Function words
 // such as "to" vary a lot, so a sentence needs more than one hit.
 function hasSound(word: string, symbol: string): boolean {
   const entry = cmu[word];
   if (!entry) return false;
   const prons = Array.isArray(entry) ? entry : [entry];
-  const accept = US_MATCHES[symbol] ?? [symbol];
-  return prons.some((ipa) => ipaToSymbols(ipa, symbols).some((t) => accept.includes(t.symbol)));
+  // CMU has no flap or glottal stop: both are American ways to say a t or d.
+  if (symbol === 't̬' || symbol === 'ʔ') return prons.some((ipa) => /[td]/.test(ipa));
+  return prons.some((ipa) => ipaToSymbols(ipa, symbols).some((t) => t.symbol === symbol));
 }
 
 function wordsOf(sentence: string): string[] {

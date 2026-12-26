@@ -113,8 +113,12 @@ async function trimClips(): Promise<void> {
     cursorReq.onsuccess = () => {
       const cursor = cursorReq.result;
       if (!cursor || removed >= drop) return;
-      cursor.delete();
-      removed++;
+      // Cambridge clips cannot be fetched again without another page visit,
+      // and they sort first, so they would be the first to go.
+      if (!String(cursor.key).startsWith('cambridge|')) {
+        cursor.delete();
+        removed++;
+      }
       cursor.continue();
     };
     tx.oncomplete = () => resolve();
@@ -152,3 +156,9 @@ export const idbStore: PronStore = {
     await request(LOOKUPS, 'readwrite', (s) => s.put(value, IPA_PREFIX + word));
   },
 };
+
+// Keys are `source|word`, so counting them needs no audio to be read.
+export async function listClipKeys(): Promise<string[]> {
+  const keys = await request<IDBValidKey[]>(CLIPS, 'readonly', (s) => s.getAllKeys());
+  return (keys ?? []).map(String);
+}

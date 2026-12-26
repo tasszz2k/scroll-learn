@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { gradeAttempt } from '../src/common/pronGrade';
 import {
+  applyBrowserCheck,
   buildLocalGrade,
   CLOSE_WORD_PROB,
   PASS_WORD_PROB,
@@ -116,7 +118,7 @@ describe('buildLocalGrade', () => {
     });
     expect(r.grade.heardPairWord).toBe(true);
     expect(r.grade.verdict).toBe('close');
-    expect(r.grade.heard).toBe('ship');
+    expect(r.grade.heard).toBe('sheep');
     expect(r.tip).toBe('This sounded closer to "sheep".');
   });
 
@@ -132,12 +134,23 @@ describe('buildLocalGrade', () => {
     expect(r.grade.heard).toBe('sheep');
   });
 
-  it('ignores a pair word that wins by less than the margin', () => {
+  it('flags a pair word that wins by a small gap', () => {
     const r = buildLocalGrade({
       target: 'ship',
       pairWord: 'sheep',
       targetResult: sentence({ text: 'ship', prob: 0.7, phones: [{ ipa: 'ɪ', prob: 0.7 }] }),
       pairResult: sentence({ text: 'sheep', prob: 0.8, phones: [] }),
+    });
+    expect(r.grade.heardPairWord).toBe(true);
+    expect(r.grade.verdict).toBe('close');
+  });
+
+  it('passes when the target scores higher than the pair word', () => {
+    const r = buildLocalGrade({
+      target: 'sit',
+      pairWord: 'seat',
+      targetResult: sentence({ text: 'sit', prob: 0.94, phones: [{ ipa: 'ɪ', prob: 1 }] }),
+      pairResult: sentence({ text: 'seat', prob: 0.57, phones: [] }),
     });
     expect(r.grade.heardPairWord).toBe(false);
     expect(r.grade.verdict).toBe('pass');
@@ -185,5 +198,45 @@ describe('buildLocalGrade', () => {
     const r = buildLocalGrade({ target: 'ship', targetResult: { prob: 0, words: [] } });
     expect(r.grade.verdict).toBe('miss');
     expect(r.wordProb).toBe(0);
+  });
+});
+
+describe('applyBrowserCheck', () => {
+  const local = { verdict: 'pass' as const, heard: 'sit', similarity: 0.95, heardPairWord: false };
+
+  it('caps a pass when the browser engine heard the pair word', () => {
+    const browser = { verdict: 'miss' as const, heard: 'I say seat', similarity: 0.7, heardPairWord: true };
+    expect(applyBrowserCheck(local, browser)).toEqual({
+      verdict: 'close', heard: 'I say seat', similarity: 0.95, heardPairWord: true,
+    });
+  });
+
+  it('fails a word that is only spelled like the target, whatever the sound score', () => {
+    const browser = gradeAttempt({ target: 'sit', pairWord: 'seat', alternatives: [{ transcript: 'I say shit', confidence: 1 }] });
+    for (const verdict of ['pass', 'close'] as const) {
+      const r = applyBrowserCheck({ ...local, verdict }, browser);
+      expect(r.verdict).toBe('miss');
+      expect(r.heard).toBe('I say shit');
+      expect(r.heardPairWord).toBe(false);
+    }
+  });
+
+  it('fails a pass when the browser did not hear the target word', () => {
+    const browser = { verdict: 'miss' as const, heard: 'I say set', similarity: 0.3, heardPairWord: false };
+    expect(applyBrowserCheck(local, browser)).toEqual({
+      verdict: 'miss', heard: 'I say set', similarity: 0.95, heardPairWord: false,
+    });
+  });
+
+  it('ignores a transcript that holds only the carrier words', () => {
+    for (const heard of ['I say', 'Say', 'i say.']) {
+      expect(applyBrowserCheck(local, { verdict: 'miss', heard, similarity: 0.3, heardPairWord: false })).toBe(local);
+    }
+  });
+
+  it('keeps the local pass when the browser agrees or heard nothing', () => {
+    const browser = { verdict: 'pass' as const, heard: 'I say sit', similarity: 1, heardPairWord: false };
+    expect(applyBrowserCheck(local, browser)).toBe(local);
+    expect(applyBrowserCheck(local, null)).toBe(local);
   });
 });

@@ -11,6 +11,11 @@ describe('phonemeVideos', () => {
     expect(missing).toEqual([]);
   });
 
+  it('uses only American English channels', () => {
+    const channels = new Set(Object.values(PHONEME_VIDEOS).map((v) => v.credit));
+    expect([...channels].sort()).toEqual(['San Diego Voice and Accent', 'Sounds American']);
+  });
+
   it('uses 11-character YouTube ids', () => {
     for (const [symbol, entry] of Object.entries(PHONEME_VIDEOS)) {
       // Standard YouTube ids are 11 chars from [A-Za-z0-9_-]. Fail loudly if a

@@ -16,6 +16,7 @@ import { instagramDetector, isInstagramFeedPage } from './instagram';
 import { normalizeText } from '../common/parser';
 import { renderBackExtraHTML } from '../common/markdown';
 import { speak, stopSpeaking, isSpeechSupported } from '../common/speak';
+import { playAnswerSound } from '../common/answerSound';
 import { startMessengerTheme, updateMessengerTheme } from './messenger';
 import { FEED_PAUSE_QUIZ_SLOT_ID, QUIZ_FEED_LIST_ID } from './feedPause';
 import { createQuizFeed } from './quizFeed';
@@ -1148,6 +1149,7 @@ async function handleSubmit(card: Card) {
   updateStatsDisplay(grade);
   
   // Show feedback
+  playAnswerSound(grade >= 2, settings.answerSounds);
   showAnswerFeedback(card, grade);
   
   // Disable further interaction
@@ -1557,6 +1559,7 @@ function handleRetrySubmit(card: Card) {
     }
     const userInput = input.value.trim().toLowerCase();
     const correct = card.back.toLowerCase();
+    playAnswerSound(userInput === correct, settings.answerSounds);
     if (userInput === correct) {
       isRetryMode = false;
       if (settings.autoSpeakAnswer) speak(card.back);
@@ -1587,6 +1590,7 @@ function handleRetrySubmit(card: Card) {
       }
     });
 
+    playAnswerSound(allCorrect, settings.answerSounds);
     if (allCorrect) {
       isRetryMode = false;
       if (settings.autoSpeakAnswer) speak(parseClozeAnswersFromBack(card.back).join(', '));

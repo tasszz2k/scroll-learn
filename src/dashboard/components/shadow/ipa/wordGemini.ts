@@ -3,6 +3,7 @@
 
 import { blobToBase64, blobToWav16kMono } from '../../../../common/audioWav';
 import { runGeminiJob } from '../../../../common/gemini/router';
+import { ipaLabel } from '../../../../common/pronAudio/ipa';
 
 export interface WordCheckInput {
   target: string;
@@ -25,10 +26,10 @@ export function buildWordCheckPrompt(input: WordCheckInput): string {
     `The learner was asked to say the single word "${input.target}".`,
   ];
   if (input.targetSymbol) {
-    lines.push(`Focus sound: /${input.targetSymbol}/.`);
+    lines.push(`Focus sound: /${ipaLabel(input.targetSymbol)}/.`);
   }
   if (input.contrastSymbol) {
-    lines.push(`It is often confused with /${input.contrastSymbol}/.`);
+    lines.push(`It is often confused with /${ipaLabel(input.contrastSymbol)}/.`);
   }
   if (input.pairWord) {
     lines.push(`The minimal-pair partner word is "${input.pairWord}".`);

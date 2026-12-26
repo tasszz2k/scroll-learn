@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ipaLabel } from '../../../../common/pronAudio/ipa';
 import { PHONEMES, type Phoneme } from './phonemes';
 import { createPreloadDeps, isFullyPreloaded } from './preloadDeps';
 import {
@@ -56,7 +57,7 @@ export function usePreload(): PreloadJob {
   const start = useCallback(async (symbol: string | null) => {
     if (runningRef.current) return;
     const phonemes: Phoneme[] = symbol === null ? PHONEMES : PHONEMES.filter((p) => p.symbol === symbol);
-    const label = symbol === null ? 'All sounds' : `/${symbol}/`;
+    const label = symbol === null ? 'All sounds' : `/${ipaLabel(symbol)}/`;
     setScope(symbol);
 
     if (!options.words && !options.sentences) {
@@ -74,7 +75,11 @@ export function usePreload(): PreloadJob {
         setProgress({ ...EMPTY_PROGRESS, label, total: items.length, message: built.error });
         return;
       }
-      await runPreload(items, options, built.deps, controller.signal, label, setProgress);
+      try {
+        await runPreload(items, options, built.deps, controller.signal, label, setProgress);
+      } finally {
+        await built.deps.dispose?.();
+      }
     } finally {
       runningRef.current = false;
       abortRef.current = null;

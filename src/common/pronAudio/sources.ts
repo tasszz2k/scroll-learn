@@ -3,21 +3,21 @@
 // These are undocumented, public dictionary media paths. We never bundle or
 // redistribute the files: they are fetched on demand for personal study and
 // cached locally. If a source changes its layout, fix it here and nowhere
-// else. Cambridge is deliberately absent: it blocks scripted requests and has
-// no public audio API, so the UI only links to it.
+// else. Cambridge has no URL builder: it blocks extension requests, so its
+// clips only come from the capture in cambridge.ts.
 
-export type AudioSourceId = 'mw' | 'oxford' | 'google-us' | 'opendict' | 'google-gb';
+export type AudioSourceId = 'cambridge' | 'mw' | 'oxford' | 'google-us' | 'opendict';
 
 export const SOURCE_LABELS: Record<AudioSourceId | 'tts', string> = {
+  cambridge: 'Cambridge (US)',
   mw: 'Merriam-Webster (US)',
   oxford: 'Oxford (US)',
   'google-us': 'Google (US)',
   opendict: 'Open Dictionary (US)',
-  'google-gb': 'Google (UK)',
   tts: 'Browser voice',
 };
 
-export const DEFAULT_SOURCE_ORDER: AudioSourceId[] = ['mw', 'oxford', 'google-us', 'opendict', 'google-gb'];
+export const DEFAULT_SOURCE_ORDER: AudioSourceId[] = ['cambridge', 'mw', 'oxford', 'google-us', 'opendict'];
 
 const WORD_RE = /^[a-z]+$/;
 
@@ -46,10 +46,10 @@ export function mwAudioUrl(file: string): string {
   return `https://media.merriam-webster.com/audio/prons/en/us/mp3/${dir}/${encodeURIComponent(name)}.mp3`;
 }
 
-export function googleUrl(rawWord: string, accent: 'us' | 'gb'): string | null {
+export function googleUrl(rawWord: string): string | null {
   const word = normalizeWord(rawWord);
   if (!/^[a-z'-]+$/.test(word)) return null;
-  return `https://ssl.gstatic.com/dictionary/static/sounds/20200429/${encodeURIComponent(word)}--_${accent}_1.mp3`;
+  return `https://ssl.gstatic.com/dictionary/static/sounds/20200429/${encodeURIComponent(word)}--_us_1.mp3`;
 }
 
 export function freeDictionaryUrl(rawWord: string): string | null {

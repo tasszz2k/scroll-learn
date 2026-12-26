@@ -12,6 +12,7 @@
 import type { Card, Settings } from '../common/types';
 import { renderBackExtraHTML } from '../common/markdown';
 import { speak } from '../common/speak';
+import { playAnswerSound } from '../common/answerSound';
 import { QUIZ_FEED_AVATAR_SVG } from './feedPause';
 
 type Grade = 0 | 1 | 2 | 3;
@@ -353,6 +354,7 @@ function buildPost(card: Card, theme: PostTheme, deps: QuizFeedDeps): HTMLElemen
       : picked.map((o) => Number(o.dataset.index));
     const grade = deps.grade(card, answer);
     record(grade);
+    playAnswerSound(grade >= 2, deps.getSettings().answerSounds);
     markOptions();
     const display = deps.answerDisplay(card);
     const mine = picked.map((o) => o.textContent ?? '').join(', ');
@@ -372,6 +374,7 @@ function buildPost(card: Card, theme: PostTheme, deps: QuizFeedDeps): HTMLElemen
     const parts = typedParts();
     const ok = parts.length === expectedParts.length
       && parts.every((part, i) => part.toLowerCase() === (expectedParts[i] ?? '').toLowerCase());
+    playAnswerSound(ok, deps.getSettings().answerSounds);
     if (!ok) {
       shake();
       setComments(input.value.trim(), `Not quite. Compare:<div class="sl-qf-diff">${deps.diffHTML(parts.join(', '), expectedText)}</div>`, 'bad');
@@ -402,6 +405,7 @@ function buildPost(card: Card, theme: PostTheme, deps: QuizFeedDeps): HTMLElemen
     }
     const grade = deps.grade(card, isCloze ? parts.join('|') : raw);
     record(grade);
+    playAnswerSound(grade >= 2, deps.getSettings().answerSounds);
     const display = deps.answerDisplay(card);
     if (grade >= 2) {
       if (deps.getSettings().autoSpeakAnswer) speak(display);

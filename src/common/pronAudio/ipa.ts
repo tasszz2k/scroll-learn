@@ -2,11 +2,35 @@
 // (/ʃip/ for sheep) and writes r-coloured vowels its own way, so we normalise
 // one stress-free chunk at a time into the symbol set used by phonemes.ts.
 
-const VOWEL_CHARS = 'aeiouɪʊəɑɔæʌɜɒɛ';
+const VOWEL_CHARS = 'aeiouɪʊəɑɔæʌɜɒɛɚɝ';
 const NOT_BEFORE_VOWEL = `(?![${VOWEL_CHARS}])`;
+
+// The lab symbol ids are also storage keys (progress, missed words, Learn Desk
+// backups), so they stay. Only the screen shows the American spelling, in the
+// style of the Cambridge English Dictionary (the first audio source).
+const US_LABELS: Record<string, string> = {
+  '\u025c\u02d0': '\u025d\u02d0',
+  '\u026a\u0259': '\u026ar',
+  'e\u0259': 'er',
+  '\u028a\u0259': '\u028ar',
+};
+
+export function ipaLabel(symbol: string): string {
+  return US_LABELS[symbol] ?? symbol;
+}
+
+// Screen text for a word, in Cambridge US style (/ˈdɑːktɚ/, /bed/, /tuː/).
+// Sound matching uses normalizeIpa, which maps into the lab symbol ids.
+export function displayIpa(raw: string): string {
+  return normalize(raw, true);
+}
 
 // Normalise one chunk of IPA that has no stress marks in it.
 export function normalizeIpa(raw: string): string {
+  return normalize(raw, false);
+}
+
+function normalize(raw: string, screen: boolean): string {
   let s = raw.replace(/[/[\]()\u02cc.]/g, '').trim();
 
   // Consonants.
@@ -21,13 +45,17 @@ export function normalizeIpa(raw: string): string {
     .replace(/\u02a4/g, 'd\u0292');
 
   // Rhotic vowels (US). The r is part of the vowel only when no vowel follows.
-  s = s
-    .replace(/\u025d/g, '\u025c\u02d0') // ɝ -> ɜː
-    .replace(/\u025a/g, '\u0259') // ɚ -> ə
-    .replace(/\u025b/g, 'e') // ɛ -> e
-    .replace(new RegExp(`\u026ar${NOT_BEFORE_VOWEL}`, 'g'), '\u026a\u0259') // ɪr -> ɪə
-    .replace(new RegExp(`er${NOT_BEFORE_VOWEL}`, 'g'), 'e\u0259') // er -> eə
-    .replace(new RegExp(`\u028ar${NOT_BEFORE_VOWEL}`, 'g'), '\u028a\u0259'); // ʊr -> ʊə
+  s = s.replace(/\u025b/g, 'e'); // ɛ -> e
+  if (screen) {
+    s = s.replace(/[\u025c\u025d]\u02d0?r?/g, '\u025d\u02d0'); // ɜː, ɜr -> ɝː
+  } else {
+    s = s
+      .replace(/\u025d\u02d0?/g, '\u025c\u02d0') // ɝ -> ɜː
+      .replace(new RegExp(`\u0259r${NOT_BEFORE_VOWEL}`, 'g'), '\u025a') // ər -> ɚ
+      .replace(new RegExp(`\u026ar${NOT_BEFORE_VOWEL}`, 'g'), '\u026a\u0259') // ɪr -> ɪə
+      .replace(new RegExp(`er${NOT_BEFORE_VOWEL}`, 'g'), 'e\u0259') // er -> eə
+      .replace(new RegExp(`\u028ar${NOT_BEFORE_VOWEL}`, 'g'), '\u028a\u0259'); // ʊr -> ʊə
+  }
 
   // Vowels written without a length mark or glide.
   s = s
@@ -40,7 +68,9 @@ export function normalizeIpa(raw: string): string {
       const isFinal = offset === whole.length - 1;
       const before = whole.slice(0, offset);
       const hasEarlierVowel = new RegExp(`[${VOWEL_CHARS}]`).test(before);
-      return isFinal && hasEarlierVowel ? '\u026a' : m + '\u02d0';
+      // American dictionaries write that final vowel as plain /i/ on screen.
+      if (isFinal && hasEarlierVowel) return screen ? m : '\u026a';
+      return m + '\u02d0';
     })
     .replace(/u(?![\u02d0])/g, 'u\u02d0');
 

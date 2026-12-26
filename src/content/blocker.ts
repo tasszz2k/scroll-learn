@@ -467,6 +467,31 @@ function buildYouTubeShortsCSS(): string {
   `;
 }
 
+// The shelf title ("YouTube Playables") is translated, so the shelf is found by
+// its /playables links (the "View all" button and every game card) instead.
+// The sidebar entry is the one in YouTube's guide whose link is /playables.
+// Not verified on a live shelf: it only shows for some accounts and regions,
+// and the signed-out page has none. The sidebar entry was read from the live
+// guide.
+const PLAYABLES_LINK_SEL = 'a[href^="/playables"], a[href*="youtube.com/playables"]';
+const PLAYABLES_SHELF_SEL = 'ytd-rich-section-renderer, ytd-rich-shelf-renderer, ytd-shelf-renderer';
+
+function buildYouTubePlayablesCSS(): string {
+  // The outer ytd-rich-section-renderer is hidden, not only the shelf inside it,
+  // because the section keeps its own margin and would leave an empty gap.
+  return `
+    ytd-rich-section-renderer:has(${PLAYABLES_LINK_SEL}),
+    ytd-rich-shelf-renderer:has(${PLAYABLES_LINK_SEL}),
+    ytd-shelf-renderer:has(${PLAYABLES_LINK_SEL}) {
+      display: none !important;
+    }
+    ytd-guide-entry-renderer:has(a[href="/playables"]),
+    ytd-mini-guide-entry-renderer:has(a[href="/playables"]) {
+      display: none !important;
+    }
+  `;
+}
+
 function buildHiddenClassCSS(): string {
   // data-sl-hidden is used for elements where React reconciliation would otherwise
   // remove our class (e.g. non-article Facebook posts). React doesn't manage
@@ -496,6 +521,10 @@ function buildCSS(settings: Settings, hostname: string): string {
 
   if (settings.hideYouTubeShorts && isYouTube) {
     rules.push(buildYouTubeShortsCSS());
+  }
+
+  if (settings.hideYouTubePlayables && isYouTube) {
+    rules.push(buildYouTubePlayablesCSS());
   }
 
   return rules.join('\n');
@@ -1073,6 +1102,28 @@ function scanElement(el: Element, settings: Settings, hostname: string) {
       if (text.toLowerCase() === 'shorts') {
         hideElement(chip, 'shorts');
       }
+    }
+  }
+
+  // --- YouTube Playables (observer fallback; the CSS rule needs :has) ---
+  if (settings.hideYouTubePlayables && isYouTube) {
+    const links = Array.from(el.querySelectorAll(PLAYABLES_LINK_SEL));
+    // A late-rendered card or button can be the changed root itself, or sit
+    // inside the link.
+    const ownLink = el.closest?.(PLAYABLES_LINK_SEL);
+    if (ownLink) links.push(ownLink);
+    for (const link of links) {
+      const entry = link.closest('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer');
+      if (entry) {
+        if (link.getAttribute('href') === '/playables') hideElement(entry, 'other');
+        continue;
+      }
+      // Outermost match, so no empty rich-section wrapper stays behind.
+      let container: Element | null = null;
+      for (let c = link.closest(PLAYABLES_SHELF_SEL); c; c = c.parentElement?.closest(PLAYABLES_SHELF_SEL) ?? null) {
+        container = c;
+      }
+      hideElement(container, 'other');
     }
   }
 

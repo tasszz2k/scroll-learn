@@ -1,7 +1,7 @@
 // Pure mapping from on-device scorer output to the existing GradeResult.
 // No chrome or DOM access, so it is fully unit tested.
 
-import type { GradeResult, Verdict } from '../pronGrade';
+import { normalizeSpoken, type GradeResult, type Verdict } from '../pronGrade';
 
 export interface PhoneLike {
   ipa: string;
@@ -38,7 +38,6 @@ export interface BuildLocalGradeInput {
 export const PASS_WORD_PROB = 0.5;
 export const PASS_MIN_PHONE_PROB = 0.35;
 export const CLOSE_WORD_PROB = 0.3;
-export const PAIR_MARGIN = 0.15;
 // The word-level model sometimes rejects a word whose every sound it accepts
 // (about 3 in 100 words, per the Pronunciada score docs). Real engine runs
 // showed a clean "sheep" at word 0.25 with sounds at 0.72 or more, so strong
@@ -94,16 +93,18 @@ export function buildLocalGrade(input: BuildLocalGradeInput): LocalWordResult {
   else if (!omitted && wordProb >= CLOSE_WORD_PROB) verdict = 'close';
   else verdict = 'miss';
 
+  // The model is lenient on vowels: a clear "seat" still scores about 0.85 as
+  // "sit". A correct word beats its pair by 0.2 or more, so any pair win counts.
   let heardPairWord = false;
   if (pairWord && pairResult) {
     const pairScored = pickWord(pairResult, pairWord);
-    if (pairScored && !pairScored.omitted && pairScored.prob - wordProb >= PAIR_MARGIN) {
+    if (pairScored && !pairScored.omitted && pairScored.prob > wordProb) {
       heardPairWord = true;
       if (verdict === 'pass') verdict = 'close';
     }
   }
 
-  const heard = verdict !== 'miss' ? target : heardPairWord && pairWord ? pairWord : target;
+  const heard = heardPairWord && pairWord ? pairWord : target;
 
   let tip: string | undefined;
   if (heardPairWord && pairWord) tip = `This sounded closer to "${pairWord}".`;
@@ -117,6 +118,23 @@ export function buildLocalGrade(input: BuildLocalGradeInput): LocalWordResult {
     weakest,
     tip,
   };
+}
+
+// Chrome often drops the short word after "I say". That says nothing about how
+// the learner spoke, so it must not count against them.
+export function isCarrierOnly(transcript: string): boolean {
+  return normalizeSpoken(transcript).split(' ').every(w => w === '' || w === 'i' || w === 'say');
+}
+
+// The on-device scorer only knows the expected word and its pair, so it cannot
+// notice a third word ("shit" for "sit"). The browser engine can. A different
+// word from it therefore beats any sound score. It never raises a result.
+export function applyBrowserCheck(local: GradeResult, browser: GradeResult | null): GradeResult {
+  // Only similarity 1 is the same word. gradeAttempt also passes near
+  // spellings, and "shit" is spelled close to "sit".
+  if (!browser || browser.similarity === 1 || isCarrierOnly(browser.heard)) return local;
+  const verdict: Verdict = browser.heardPairWord && local.verdict !== 'miss' ? 'close' : 'miss';
+  return { ...local, verdict, heard: browser.heard, heardPairWord: browser.heardPairWord };
 }
 
 // Sentence grading. Thresholds are untuned on real learners, like the word

@@ -3,7 +3,7 @@ import { PHONEMES, PHONEME_BY_SYMBOL } from '../src/dashboard/components/shadow/
 import { bumpDailyCount, symbolDailySeries } from '../src/dashboard/components/shadow/ipa/ipaStats';
 import { samePoints, segmentPath } from '../src/dashboard/components/shadow/ipa/pathGeometry';
 import { nodeKey, PATH, PATH_SECTIONS } from '../src/dashboard/components/shadow/ipa/pathOrder';
-import { currentNodeKey, nodeState, soundSummary } from '../src/dashboard/components/shadow/ipa/pathSummary';
+import { currentNodeKey, nodeLevel, nodeState, soundSummary } from '../src/dashboard/components/shadow/ipa/pathSummary';
 import type { IpaProgress } from '../src/common/types';
 
 describe('path order', () => {
@@ -35,7 +35,7 @@ describe('path order', () => {
 
 describe('soundSummary', () => {
   it('is empty for a new sound', () => {
-    expect(soundSummary(undefined)).toEqual({ state: 'new', stars: 0, progressPct: 0, accuracyPct: null });
+    expect(soundSummary(undefined)).toEqual({ state: 'new', stars: 0, listenPoints: 0, speakPoints: 0, progressPct: 0, accuracyPct: null });
   });
 
   it('does not give stars for one lucky answer', () => {
@@ -114,5 +114,26 @@ describe('path geometry', () => {
     expect(samePoints([{ x: 1, y: 1 }], [{ x: 1.3, y: 0.8 }])).toBe(true);
     expect(samePoints([{ x: 1, y: 1 }], [{ x: 2, y: 1 }])).toBe(false);
     expect(samePoints([], [{ x: 0, y: 0 }])).toBe(false);
+  });
+});
+
+describe('nodeLevel', () => {
+  const sound = { kind: 'sound', symbol: 'iː', section: 'vowels' } as Parameters<typeof nodeLevel>[0];
+  const pair = { kind: 'pair', a: 'iː', b: 'ɪ', section: 'vowels' } as Parameters<typeof nodeLevel>[0];
+  const entry = (correct: number, productionCorrect = 0, productionTotal = 0) =>
+    ({ symbol: 'iː', total: 10, correct, productionTotal, productionCorrect, firstSeen: 1 }) as never;
+
+  it('steps up with stars', () => {
+    expect(nodeLevel(sound, {})).toBe(0);
+    expect(nodeLevel(sound, { 'iː': entry(2) })).toBe(1);
+    expect(nodeLevel(sound, { 'iː': entry(10) })).toBe(2);
+    expect(nodeLevel(sound, { 'iː': entry(10, 4, 5) })).toBe(3);
+    expect(nodeLevel(sound, { 'iː': entry(10, 5, 5) })).toBe(4);
+  });
+
+  it('takes the weaker sound of a pair', () => {
+    expect(nodeLevel(pair, {})).toBe(0);
+    expect(nodeLevel(pair, { 'iː': entry(10, 5, 5) })).toBe(1);
+    expect(nodeLevel(pair, { 'iː': entry(10, 5, 5), 'ɪ': entry(10) })).toBe(2);
   });
 });

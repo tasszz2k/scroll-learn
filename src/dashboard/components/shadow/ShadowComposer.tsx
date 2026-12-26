@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ipaLabel } from '../../../common/pronAudio/ipa';
 import type { Note, ShadowLevel } from '../../../common/types';
 import { useIpaProgress } from './ipa/useIpaProgress';
 import Select from '../Select';
@@ -205,7 +206,7 @@ export default function ShadowComposer({ notes, onScriptCreated }: ShadowCompose
                       onChange={() => toggleNoteSelection(n.id)}
                       style={{ marginTop: 2 }}
                     />
-                    <span>{n.text.length > 80 ? n.text.slice(0, 80) + '…' : n.text}</span>
+                    <span data-word-hint>{n.text.length > 80 ? n.text.slice(0, 80) + '…' : n.text}</span>
                   </label>
                 ))}
               </div>
@@ -341,7 +342,7 @@ export default function ShadowComposer({ notes, onScriptCreated }: ShadowCompose
                   className={on ? 'btn btn-clay' : 'btn btn-ghost'}
                   style={{ padding: '4px 10px', fontSize: 12 }}
                 >
-                  /{sym}/
+                  /{ipaLabel(sym)}/
                 </button>
               );
             })}

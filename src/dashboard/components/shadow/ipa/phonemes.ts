@@ -9,6 +9,7 @@ import { DIPHTHONGS_CONTENT } from './content/diphthongs';
 import { STOPS_NASALS_CONTENT } from './content/stopsNasals';
 import { FRICATIVES_AFFRICATES_CONTENT } from './content/fricativesAffricates';
 import { APPROXIMANTS_CONTENT } from './content/approximants';
+import { AMERICAN_EXTRAS_CONTENT } from './content/americanExtras';
 import { SENTENCES } from './content/sentences';
 
 export type PhonemeType = 'vowel' | 'consonant';
@@ -145,8 +146,18 @@ const BASE_PHONEMES: Phoneme[] = [
     group: 'central',
     exampleWords: ['bird', 'word', 'her', 'nurse', 'learn'],
     minimalPairs: [['bird', 'bared'], ['her', 'hair'], ['word', 'ward']],
-    description: 'Long central vowel, often r-coloured in GA (/ɝ/).',
+    description: 'The r-coloured vowel in "her" and "bird".',
     mouthHint: 'Lips slightly rounded, tongue mid-central, longer hold.',
+  },
+  {
+    symbol: 'ɚ',
+    name: 'r-colored schwa',
+    type: 'vowel',
+    group: 'central',
+    exampleWords: ['teacher', 'doctor', 'water', 'mother', 'father', 'after', 'better', 'summer', 'winter', 'letter', 'color', 'dollar', 'under', 'number', 'sugar'],
+    minimalPairs: [['tuner', 'tuna'], ['tuber', 'tuba'], ['pander', 'panda'], ['cheater', 'cheetah'], ['manner', 'manna']],
+    description: 'The weak r-colored vowel at the end of "teacher". Very common in American English.',
+    mouthHint: 'Lips relaxed, tongue pulled back a little. Short and weak.',
   },
 
   // ===== VOWELS - back =====
@@ -177,18 +188,8 @@ const BASE_PHONEMES: Phoneme[] = [
     group: 'back',
     exampleWords: ['thought', 'door', 'caught', 'law', 'talk'],
     minimalPairs: [['caught', 'cot'], ['fall', 'full'], ['ball', 'bull']],
-    description: 'Open-mid back rounded vowel; merged with /ɑː/ in many GA dialects.',
+    description: 'Open-mid back rounded vowel. Many Americans say it like /ɑː/.',
     mouthHint: 'Lips rounded, tongue low-mid and back.',
-  },
-  {
-    symbol: 'ɒ',
-    name: 'short o (RP)',
-    type: 'vowel',
-    group: 'back',
-    exampleWords: ['hot', 'lot', 'dog', 'box', 'stop'],
-    minimalPairs: [['hot', 'hat'], ['lock', 'luck'], ['cot', 'caught']],
-    description: 'Open back rounded vowel (RP). Often realised as /ɑː/ in GA.',
-    mouthHint: 'Mouth open, lips slightly rounded, tongue low and back.',
   },
   {
     symbol: 'ɑː',
@@ -197,8 +198,28 @@ const BASE_PHONEMES: Phoneme[] = [
     group: 'back',
     exampleWords: ['father', 'car', 'park', 'start', 'hard'],
     minimalPairs: [['cart', 'cat'], ['heart', 'hat'], ['park', 'pack']],
-    description: 'Open back unrounded vowel.',
+    description: 'The vowel in "hot". Open back unrounded vowel.',
     mouthHint: 'Mouth wide open, tongue low and back, lips relaxed.',
+  },
+  {
+    symbol: 'ɑːr',
+    name: 'ar',
+    type: 'vowel',
+    group: 'back',
+    exampleWords: ['car', 'far', 'star', 'park', 'card', 'hard', 'arm', 'art', 'farm', 'dark', 'start', 'heart'],
+    minimalPairs: [['cart', 'cot'], ['heart', 'hot'], ['dark', 'dock'], ['card', 'cod'], ['part', 'pot'], ['shark', 'shock'], ['lark', 'lock']],
+    description: 'The r-colored vowel in "car".',
+    mouthHint: 'Jaw open, then pull the tongue back for r.',
+  },
+  {
+    symbol: 'ɔːr',
+    name: 'or',
+    type: 'vowel',
+    group: 'back',
+    exampleWords: ['for', 'four', 'door', 'more', 'sport', 'short', 'north', 'horse', 'born', 'store', 'floor', 'morning'],
+    minimalPairs: [['court', 'caught'], ['sort', 'sought'], ['source', 'sauce'], ['sport', 'spot'], ['short', 'shot'], ['port', 'pot']],
+    description: 'The r-colored vowel in "four" and "sport".',
+    mouthHint: 'Lips rounded, then pull the tongue back for r.',
   },
 
   // ===== DIPHTHONGS =====
@@ -249,7 +270,7 @@ const BASE_PHONEMES: Phoneme[] = [
     group: 'diphthong',
     exampleWords: ['go', 'home', 'note', 'boat', 'snow'],
     minimalPairs: [['cot', 'coat'], ['not', 'note'], ['so', 'saw']],
-    description: 'Glides from /o/ to /ʊ/. RP uses /əʊ/.',
+    description: 'Glides from /o/ to /ʊ/.',
     mouthHint: 'Lips slightly rounded, glide backward and tighten.',
   },
   {
@@ -259,8 +280,8 @@ const BASE_PHONEMES: Phoneme[] = [
     group: 'diphthong',
     exampleWords: ['ear', 'here', 'beer', 'near', 'year'],
     minimalPairs: [['ear', 'air'], ['here', 'hair'], ['beer', 'bear']],
-    description: 'RP centring diphthong. GA realises as /ɪr/.',
-    mouthHint: 'Start at /ɪ/, glide to neutral schwa.',
+    description: 'The sound in "near": /ɪ/ followed by r.',
+    mouthHint: 'Start at /ɪ/, then pull the tongue back for r.',
   },
   {
     symbol: 'eə',
@@ -269,8 +290,8 @@ const BASE_PHONEMES: Phoneme[] = [
     group: 'diphthong',
     exampleWords: ['air', 'where', 'hair', 'chair', 'bear'],
     minimalPairs: [['ear', 'air'], ['here', 'hair'], ['beer', 'bear']],
-    description: 'RP centring diphthong. GA realises as /er/.',
-    mouthHint: 'Start at /e/, glide to neutral schwa.',
+    description: 'The sound in "air": /e/ followed by r.',
+    mouthHint: 'Start at /e/, then pull the tongue back for r.',
   },
   {
     symbol: 'ʊə',
@@ -279,8 +300,8 @@ const BASE_PHONEMES: Phoneme[] = [
     group: 'diphthong',
     exampleWords: ['tour', 'pure', 'sure', 'cure', 'jury'],
     minimalPairs: [['tour', 'tore'], ['pure', 'poor']],
-    description: 'RP centring diphthong; rare in GA (often merged with /ɔr/).',
-    mouthHint: 'Start at /ʊ/, glide to neutral schwa.',
+    description: 'The sound in "tour": /ʊ/ followed by r. Many Americans say "sure" with /ɝː/.',
+    mouthHint: 'Start at /ʊ/, then pull the tongue back for r.',
   },
 
   // ===== CONSONANTS - stops =====
@@ -343,6 +364,26 @@ const BASE_PHONEMES: Phoneme[] = [
     minimalPairs: [['cap', 'gap'], ['back', 'bag'], ['coat', 'goat']],
     description: 'Voiced velar stop.',
     mouthHint: 'Back of tongue on soft palate, voicing on.',
+  },
+  {
+    symbol: 't̬',
+    name: 'flap t',
+    type: 'consonant',
+    group: 'stop',
+    exampleWords: ['water', 'better', 'letter', 'city', 'butter', 'meeting', 'little', 'party', 'pretty', 'matter', 'later', 'getting'],
+    minimalPairs: [['city', 'silly'], ['bitter', 'bigger'], ['meeting', 'meaning'], ['heating', 'healing'], ['better', 'beggar'], ['latter', 'lesser']],
+    description: 'The American soft t in "water". It sounds like a very quick d.',
+    mouthHint: 'Tap the ridge behind the top teeth once with the tongue tip.',
+  },
+  {
+    symbol: 'ʔ',
+    name: 'glottal t',
+    type: 'consonant',
+    group: 'stop',
+    exampleWords: ['button', 'mitten', 'kitten', 'cotton', 'written', 'eaten', 'certain', 'mountain', 'important', 'rotten', 'beaten', 'gotten'],
+    minimalPairs: [['mitten', 'mission'], ['kitten', 'kitchen'], ['written', 'risen'], ['eaten', 'even'], ['beaten', 'beacon'], ['button', 'bussing']],
+    description: 'The held t in "button". The air stops in the throat.',
+    mouthHint: 'Close the throat for a moment, as in "uh-oh".',
   },
 
   // ===== CONSONANTS - fricatives =====
@@ -541,6 +582,7 @@ const CONTENT: Record<string, PhonemeContent> = {
   ...STOPS_NASALS_CONTENT,
   ...FRICATIVES_AFFRICATES_CONTENT,
   ...APPROXIMANTS_CONTENT,
+  ...AMERICAN_EXTRAS_CONTENT,
 };
 
 export const PHONEMES: Phoneme[] = BASE_PHONEMES.map(p => ({

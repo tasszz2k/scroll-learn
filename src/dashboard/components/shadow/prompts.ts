@@ -1,4 +1,5 @@
 import type { ShadowLevel, ShadowLine } from '../../../common/types';
+import { ipaLabel } from '../../../common/pronAudio/ipa';
 
 export interface ShadowPromptParams {
   targetWords: string[];
@@ -45,7 +46,7 @@ export function buildShadowPrompt(params: ShadowPromptParams): string {
 
   const phonemeBlock = weakPhonemes.length > 0
     ? `WEAK-PHONEME FOCUS (the learner is currently struggling with these IPA sounds):
-${weakPhonemes.map(p => `- /${p}/`).join('\n')}
+${weakPhonemes.map(p => `- /${ipaLabel(p)}/`).join('\n')}
 
 For each line, naturally include 1-3 words that feature one or more of these phonemes (don't force every line, but aim for at least half of the lines to expose at least one weak phoneme). On each line you emit, fill the "ipaFocus" array with the symbols (without slashes) from the weak list that ACTUALLY occur in that line's words. Empty array if none.`
     : `No weak-phoneme focus set yet. Set "ipaFocus" to [] on every line.`;

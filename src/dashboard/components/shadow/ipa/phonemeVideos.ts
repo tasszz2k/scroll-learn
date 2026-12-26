@@ -1,17 +1,17 @@
 // Curated phoneme -> mouth-shape video lookup for the PhonemeLab "Watch" tab.
 //
 // IMPORTANT: Curate by hand. Do NOT regenerate this from a model -- a wrong
-// video id silently embeds the wrong (or worse: an unrelated) clip. The IDs
-// below were harvested from BBC Learning English's "English Pronunciation
-// Tips" YouTube series via yt-dlp + ytsearch, then matched to our phoneme
-// list by parsing the IPA symbol from each video title. To re-verify or
-// extend, run:
+// video id silently embeds the wrong (or worse: an unrelated) clip. American
+// English only: the lab's IPA and audio are American. Every id comes from the
+// Sounds American channel, except /ʊə/ (screen label /ʊr/), which that channel
+// does not cover. Each id was checked with yt-dlp for channel, title and
+// embed permission. To re-verify:
 //
-//   yt-dlp --flat-playlist --print "%(title)s|%(id)s" \
-//     "ytsearch50:BBC Learning English Pronunciation Tips vowel"
+//   yt-dlp --skip-download \
+//     --print "%(id)s|%(playable_in_embed)s|%(channel)s|%(title)s" <video url>
 //
-// The series uses RP transcriptions, so /əʊ/ in BBC titles maps to our /oʊ/
-// and /g/ maps to our IPA /ɡ/ (script g, U+0261). All other symbols match.
+// Keys are the lab symbol ids. Video titles use the American spelling, so
+// "/e/" is listed there as /ɛ/ and "/ɑː/" as /ɑ/.
 
 export interface PhonemeVideo {
   provider: 'youtube';
@@ -20,71 +20,72 @@ export interface PhonemeVideo {
   credit: string;        // Channel name shown under the embed
 }
 
-const BBC = 'BBC Learning English';
+const SA = 'Sounds American';
+const SDVA = 'San Diego Voice and Accent';
 
-// Every entry below was sourced from a BBC "English Pronunciation Tips" video
-// whose title contained the matching IPA symbol. Verified 44/44 against
-// src/dashboard/components/shadow/ipa/phonemes.ts on harvest.
 export const PHONEME_VIDEOS: Record<string, PhonemeVideo> = {
   // ===== Vowels =====
-  'iː': { provider: 'youtube', videoId: 'RZmGzSb-6OM', credit: BBC },
-  'ɪ':  { provider: 'youtube', videoId: 'TNFKG0yvDx4', credit: BBC },
-  'e':  { provider: 'youtube', videoId: 'hLN1cdSTDo8', credit: BBC },
-  'æ':  { provider: 'youtube', videoId: 'qVhaIHk88a8', credit: BBC },
-  'ʌ':  { provider: 'youtube', videoId: 'PZwKFFp7V50', credit: BBC },
-  'ə':  { provider: 'youtube', videoId: 'wg0P0oYkniE', credit: BBC },
-  'ɜː': { provider: 'youtube', videoId: 'zSJJWHymEPw', credit: BBC },
-  'uː': { provider: 'youtube', videoId: 'mnKEGLuEzV4', credit: BBC },
-  'ʊ':  { provider: 'youtube', videoId: 'eJ7dM_LU9t4', credit: BBC },
-  'ɔː': { provider: 'youtube', videoId: 'KHllC40_u1Q', credit: BBC },
-  'ɒ':  { provider: 'youtube', videoId: 'MAk-XtHsyzM', credit: BBC },
-  'ɑː': { provider: 'youtube', videoId: 'uDHMuMQdBNw', credit: BBC },
+  'iː': { provider: 'youtube', videoId: 'PIu5WDIco0I', credit: SA },
+  'ɪ':  { provider: 'youtube', videoId: 'Ok_HG-0lNCA', credit: SA },
+  'e':  { provider: 'youtube', videoId: 'OLG3cCLcNiI', credit: SA },
+  'æ':  { provider: 'youtube', videoId: 'mynucZiy-Ug', credit: SA },
+  'ʌ':  { provider: 'youtube', videoId: 'X1utTZqC3AI', credit: SA },
+  'ə':  { provider: 'youtube', videoId: 'm1mDSUSwNls', credit: SA },
+  'ɜː': { provider: 'youtube', videoId: '6ppOrwjvslc', credit: SA },
+  'ɚ':  { provider: 'youtube', videoId: 'AzNRoSGBh44', credit: SA },
+  'ɑːr': { provider: 'youtube', videoId: 'x6E2L2vLH78', credit: SA },
+  'ɔːr': { provider: 'youtube', videoId: 'ZbDrxmP4_S4', credit: SA },
+  't̬': { provider: 'youtube', videoId: '9b-UIkuwOdU', credit: SA },
+  'ʔ':  { provider: 'youtube', videoId: 'Vabg-EUHOQk', credit: SA },
+  'uː': { provider: 'youtube', videoId: 'lkM6CKBM2ns', credit: SA },
+  'ʊ':  { provider: 'youtube', videoId: 'moLTR-dLQQY', credit: SA },
+  'ɔː': { provider: 'youtube', videoId: 'pr_KAu-_Hmo', credit: SA },
+  'ɑː': { provider: 'youtube', videoId: 'R5CY1UniS68', credit: SA },
 
   // ===== Diphthongs =====
-  'eɪ': { provider: 'youtube', videoId: '5FMPlqlFt9g', credit: BBC },
-  'aɪ': { provider: 'youtube', videoId: 'Hb8COxAtl14', credit: BBC },
-  'ɔɪ': { provider: 'youtube', videoId: 'lFRrEI85IcM', credit: BBC },
-  'aʊ': { provider: 'youtube', videoId: '9WDnVMQIaTs', credit: BBC },
-  // BBC RP variant /əʊ/ for our GA /oʊ/.
-  'oʊ': { provider: 'youtube', videoId: 'r1BRCG0P9C8', credit: BBC },
-  'ɪə': { provider: 'youtube', videoId: 'vC0h4S0YPJc', credit: BBC },
-  'eə': { provider: 'youtube', videoId: '0J7-5maJJIk', credit: BBC },
-  'ʊə': { provider: 'youtube', videoId: 'nHSqluHrD-U', credit: BBC },
+  'eɪ': { provider: 'youtube', videoId: '0RXzfRcjk-s', credit: SA },
+  'aɪ': { provider: 'youtube', videoId: '8uD-GuuSgyk', credit: SA },
+  'ɔɪ': { provider: 'youtube', videoId: 'ZfjPBN22mK8', credit: SA },
+  'aʊ': { provider: 'youtube', videoId: '-V690OA75bA', credit: SA },
+  'oʊ': { provider: 'youtube', videoId: '4kPJLHiiGdU', credit: SA },
+  'ɪə': { provider: 'youtube', videoId: 'X0bkG5ZfzH4', credit: SA },
+  'eə': { provider: 'youtube', videoId: 'ZjurI7xtCjE', credit: SA },
+  'ʊə': { provider: 'youtube', videoId: 'JEKYr4WRY88', credit: SDVA },
 
   // ===== Consonants - stops =====
-  'p': { provider: 'youtube', videoId: 'AZRREr7DqqM', credit: BBC },
-  'b': { provider: 'youtube', videoId: 'yP7aCKO6bTE', credit: BBC },
-  't': { provider: 'youtube', videoId: '0T1QYByMxrs', credit: BBC },
-  'd': { provider: 'youtube', videoId: 'qA5ZYC89oso', credit: BBC },
-  'k': { provider: 'youtube', videoId: 'd1jyIpAmLe8', credit: BBC },
-  // BBC titles use ASCII /g/; phonemes.ts uses script /ɡ/ (U+0261).
-  'ɡ': { provider: 'youtube', videoId: '9eAqj9EfeK0', credit: BBC },
+  'p': { provider: 'youtube', videoId: 'V_n_rUKQSew', credit: SA },
+  'b': { provider: 'youtube', videoId: 'LbCOXRz7Uf8', credit: SA },
+  't': { provider: 'youtube', videoId: 'mLlotV_0dRI', credit: SA },
+  'd': { provider: 'youtube', videoId: 'N73xPe0x79g', credit: SA },
+  'k': { provider: 'youtube', videoId: 'zxrveu6yu6E', credit: SA },
+  // Video titles use ASCII /g/; phonemes.ts uses script /ɡ/ (U+0261).
+  'ɡ': { provider: 'youtube', videoId: 'vP5XKYvxe0Q', credit: SA },
 
   // ===== Consonants - fricatives =====
-  'f': { provider: 'youtube', videoId: 'vE12RFyH-hY', credit: BBC },
-  'v': { provider: 'youtube', videoId: 'mO04G0v5a_c', credit: BBC },
-  'θ': { provider: 'youtube', videoId: 'b4Aj3k65HSo', credit: BBC },
-  'ð': { provider: 'youtube', videoId: 'tu1t3Fn5Lw8', credit: BBC },
-  's': { provider: 'youtube', videoId: 'QtH3vRXmvvo', credit: BBC },
-  'z': { provider: 'youtube', videoId: 'o1ZvmX80t7Q', credit: BBC },
-  'ʃ': { provider: 'youtube', videoId: 'NF92RdZC6wE', credit: BBC },
-  'ʒ': { provider: 'youtube', videoId: 'bTxeAiBF61I', credit: BBC },
-  'h': { provider: 'youtube', videoId: 'DM_gN6imoC8', credit: BBC },
+  'f': { provider: 'youtube', videoId: '05f62-73nrY', credit: SA },
+  'v': { provider: 'youtube', videoId: 'U5Oro6v0klg', credit: SA },
+  'θ': { provider: 'youtube', videoId: 'qC0l6GQZtM4', credit: SA },
+  'ð': { provider: 'youtube', videoId: 'EZb_EWVCUoE', credit: SA },
+  's': { provider: 'youtube', videoId: '6hWPXaPXrnQ', credit: SA },
+  'z': { provider: 'youtube', videoId: 'ky7Jh9Bbjts', credit: SA },
+  'ʃ': { provider: 'youtube', videoId: 'wINb4HFguck', credit: SA },
+  'ʒ': { provider: 'youtube', videoId: 'k8ImSmVOSVA', credit: SA },
+  'h': { provider: 'youtube', videoId: 'dV6At0g4n78', credit: SA },
 
   // ===== Consonants - affricates =====
-  'tʃ': { provider: 'youtube', videoId: 'PykxZ5kkrjs', credit: BBC },
-  'dʒ': { provider: 'youtube', videoId: '0IeQmGdo7gQ', credit: BBC },
+  'tʃ': { provider: 'youtube', videoId: 'WoyI_omRpcw', credit: SA },
+  'dʒ': { provider: 'youtube', videoId: 'zJJ3hhHtjtI', credit: SA },
 
   // ===== Consonants - nasals =====
-  'm': { provider: 'youtube', videoId: '0Te4Us8Tsv8', credit: BBC },
-  'n': { provider: 'youtube', videoId: 'qkgucMjv4T0', credit: BBC },
-  'ŋ': { provider: 'youtube', videoId: 'rgWse3tloTw', credit: BBC },
+  'm': { provider: 'youtube', videoId: 'tkiN8BsBEfA', credit: SA },
+  'n': { provider: 'youtube', videoId: '1eyr7O4TFmI', credit: SA },
+  'ŋ': { provider: 'youtube', videoId: '5xVq8T88oJw', credit: SA },
 
   // ===== Consonants - approximants =====
-  'l': { provider: 'youtube', videoId: 'CwWLgmMk0Z0', credit: BBC },
-  'r': { provider: 'youtube', videoId: 'Lxuo14hjP_8', credit: BBC },
-  'j': { provider: 'youtube', videoId: '_Fi9E6Yw-qg', credit: BBC },
-  'w': { provider: 'youtube', videoId: 'HzhPB1hXG-o', credit: BBC },
+  'l': { provider: 'youtube', videoId: 'JamM8TgB_AA', credit: SA },
+  'r': { provider: 'youtube', videoId: 'q5a2-KuHkBU', credit: SA },
+  'j': { provider: 'youtube', videoId: '1G8SCotE2yg', credit: SA },
+  'w': { provider: 'youtube', videoId: 'nMB5mX_PGHQ', credit: SA },
 };
 
 export function getPhonemeVideo(symbol: string): PhonemeVideo | undefined {

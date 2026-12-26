@@ -19,9 +19,9 @@ const USER_WORDS: Record<string, string[]> = {
 };
 
 describe('phoneme content', () => {
-  it('has 44 phonemes with unique symbols', () => {
-    expect(PHONEMES).toHaveLength(44);
-    expect(new Set(PHONEMES.map((p) => p.symbol)).size).toBe(44);
+  it('has 48 phonemes with unique symbols', () => {
+    expect(PHONEMES).toHaveLength(48);
+    expect(new Set(PHONEMES.map((p) => p.symbol)).size).toBe(48);
   });
 
   it.each(PHONEMES.map((p) => [p.symbol, p] as const))('/%s/ words are clean', (_s, p) => {
@@ -68,6 +68,19 @@ describe('phoneme content', () => {
     expect(PHONEME_BY_SYMBOL['ʊ'].contrastWith).toBe('uː');
   });
 
+  it('writes card text in the Cambridge US style', () => {
+    const other = /\/(ɛ|ɛr|ɑ|ɝ|ɜː|ɪə|eə|ʊə)\/|\bRP\b|\bGA\b/;
+    const bad = PHONEMES.flatMap((p) => {
+      const text = [
+        p.name, p.description, p.mouthHint,
+        ...(p.howTo ?? []), ...(p.commonMistakes ?? []),
+        ...(p.spellingPatterns ?? []).map((s) => s.note ?? ''),
+      ];
+      return text.filter((t) => other.test(t)).map((t) => `/${p.symbol}/: ${t}`);
+    });
+    expect(bad).toEqual([]);
+  });
+
   it('does not use roof as a test word (two valid US pronunciations)', () => {
     for (const p of PHONEMES) {
       expect(p.exampleWords).not.toContain('roof');
@@ -112,15 +125,13 @@ describe('example words against the bundled CMU dictionary', () => {
   ) as Record<string, string | string[]>;
   const symbols = PHONEMES.map((p) => p.symbol);
 
-  // US has no /ɒ/: CMU writes LOT words with ɑ (hot) or ɔ (dog).
-  const US_MATCHES: Record<string, string[]> = { 'ɒ': ['ɒ', 'ɑː', 'ɔː'] };
-
   function hasSound(word: string, symbol: string): boolean | null {
     const entry = cmu[word];
     if (!entry) return null;
     const prons = Array.isArray(entry) ? entry : [entry];
-    const accept = US_MATCHES[symbol] ?? [symbol];
-    return prons.some((ipa) => ipaToSymbols(ipa, symbols).some((t) => accept.includes(t.symbol)));
+    // CMU has no flap or glottal stop: both are American ways to say a t or d.
+    if (symbol === 't̬' || symbol === 'ʔ') return prons.some((ipa) => /[td]/.test(ipa));
+    return prons.some((ipa) => ipaToSymbols(ipa, symbols).some((t) => t.symbol === symbol));
   }
 
   it.each(PHONEMES.map((p) => [p.symbol, p] as const))('/%s/ words contain the sound', (symbol, p) => {

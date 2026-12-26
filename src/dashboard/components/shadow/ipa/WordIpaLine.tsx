@@ -14,7 +14,7 @@ export default function WordIpaLine({ words, onPlay }: WordIpaLineProps) {
       {words.map((w) => (
         <span key={w}>
           {onPlay ? (
-            <button
+            <button data-word-hint
               type="button"
               onClick={() => onPlay(w)}
               className="btn btn-ghost"

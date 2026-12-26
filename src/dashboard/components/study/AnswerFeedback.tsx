@@ -3,6 +3,7 @@ import type { Card, Grade } from '@/common/types';
 import { getGradeFeedback, getCorrectAnswerDisplay } from '@/common/grading';
 import { getSettings } from '@/common/storage';
 import { speak } from '@/common/speak';
+import { playSavedAnswerSound } from '../../playSavedAnswerSound';
 import AiAssistTrigger from '../aiAssist/AiAssistTrigger';
 import RenderBackExtra from './RenderBackExtra';
 import SpeakButton from './SpeakButton';
@@ -70,6 +71,7 @@ export default function AnswerFeedback({ card, grade, userAnswer, shuffledIndice
       ? (card.canonicalAnswers || []).join(', ').toLowerCase()
       : card.back.toLowerCase();
 
+    playSavedAnswerSound(normalized === target);
     if (normalized === target) {
       setRetryComplete(true);
       setRetryAttemptDiff(null);

@@ -17,6 +17,15 @@ interface Urls {
   bundleUrl: string;
 }
 
+// onnxruntime writes harmless warnings to stderr, and Chrome lists each one as an
+// extension error. The WASM module binds console.error when it is created, so
+// this must run before the first scorer.
+const consoleError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+  if (String(args[0]).includes('[W:onnxruntime:')) console.debug(...args);
+  else consoleError(...args);
+};
+
 let scorer: Scorer | null = null;
 let scorerKey = '';
 let loading: Promise<Scorer> | null = null;

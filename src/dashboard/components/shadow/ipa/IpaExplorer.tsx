@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ipaLabel } from '../../../../common/pronAudio/ipa';
 import { playWord } from '../../../../common/pronAudio/playWord';
 import PhonemeLab from './PhonemeLab';
 import {
@@ -75,9 +76,9 @@ function PhonemeCard({ phoneme, exampleIdx, mastery, onOpen, onPlayExample }: Ph
         }}
       />
       <div className="serif" style={{ fontSize: 22, lineHeight: 1, color: 'var(--ink)' }}>
-        /{phoneme.symbol}/
+        /{ipaLabel(phoneme.symbol)}/
       </div>
-      <div className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>
+      <div data-word-hint className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>
         {word}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
@@ -88,7 +89,7 @@ function PhonemeCard({ phoneme, exampleIdx, mastery, onOpen, onPlayExample }: Ph
             ev.stopPropagation();
             onPlayExample(phoneme.symbol);
           }}
-          aria-label={`Play example word for /${phoneme.symbol}/`}
+          aria-label={`Play example word for /${ipaLabel(phoneme.symbol)}/`}
           className="btn btn-ghost"
           style={{ padding: '0 6px', fontSize: 11, lineHeight: 1.4 }}
         >

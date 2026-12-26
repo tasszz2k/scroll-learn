@@ -12,6 +12,7 @@ import ShadowGuide from './ShadowGuide';
 import ShadowPlayer from './ShadowPlayer';
 import ShadowPracticePlanSection from './ShadowPracticePlanSection';
 import ShadowScriptList from './ShadowScriptList';
+import WordHover from './WordHover';
 import { useConfirm } from '../../hooks/useConfirm';
 
 interface CacheStats {
@@ -225,7 +226,7 @@ export default function ShadowPanel({ notes, enableKokoroLocal }: ShadowPanelPro
   const selected = scripts.find(s => s.id === selectedId) ?? null;
 
   return (
-    <div>
+    <WordHover>
       {/* Section switcher */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 24 }}>
         {(['foundation', 'practice', 'plan'] as Section[]).map(id => {
@@ -251,8 +252,6 @@ export default function ShadowPanel({ notes, enableKokoroLocal }: ShadowPanelPro
 
       {section === 'foundation' && (
         <div>
-          <ShadowGuide onGoToFoundation={undefined} />
-
           <div style={{ marginBottom: 18 }}>
             <h3 className="serif" style={{ fontSize: 22, fontWeight: 600, margin: '0 0 6px' }}>
               Train your ear, then your mouth.
@@ -384,6 +383,6 @@ export default function ShadowPanel({ notes, enableKokoroLocal }: ShadowPanelPro
       {section === 'plan' && (
         <ShadowPracticePlanSection onDrillPhoneme={handleDrillPhoneme} />
       )}
-    </div>
+    </WordHover>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ipaToSymbols, pickDrillSymbol } from '../../../../common/pronAudio/ipa';
+import { ipaLabel, ipaToSymbols, pickDrillSymbol } from '../../../../common/pronAudio/ipa';
 import type { IpaCandidate, IpaSourceId } from '../../../../common/pronAudio/contracts';
 import { lookupIpa } from '../../../../common/pronAudio/ipaSources';
 import { getIpaCustomWords, saveIpaCustomWords } from '../../../../common/storage';
@@ -99,7 +99,7 @@ export default function WordCheck() {
     const next = [entry, ...saved.filter((w) => w.word !== word)];
     const stored = await saveIpaCustomWords(next);
     setSaved(stored);
-    setNote(`Saved. "${word}" will appear in the drill as a /${drillSymbol}/ item.`);
+    setNote(`Saved. "${word}" will appear in the drill as a /${ipaLabel(drillSymbol)}/ item.`);
   }
 
   async function remove(w: string) {
@@ -199,7 +199,7 @@ export default function WordCheck() {
                       }}
                       title={PHONEME_BY_SYMBOL[s]?.name}
                     >
-                      /{s}/
+                      /{ipaLabel(s)}/
                     </span>
                   ))}
                 </div>
@@ -209,7 +209,7 @@ export default function WordCheck() {
                   Save to My words
                 </button>
                 {drillSymbol && (
-                  <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Drill sound: /{drillSymbol}/</span>
+                  <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Drill sound: /{ipaLabel(drillSymbol)}/</span>
                 )}
                 {!drillSymbol && ipaText.trim() && (
                   <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>No vowel sound found in this IPA.</span>
@@ -247,14 +247,14 @@ export default function WordCheck() {
                   fontSize: 13,
                 }}
               >
-                <button
+                <button data-word-hint
                   type="button"
                   onClick={() => { setInput(w.word); player.play(w.word); }}
                   title={`Hear "${w.word}"`}
                   style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, padding: '3px 4px', background: 'none', border: 'none', borderRadius: 999, cursor: 'pointer', font: 'inherit', color: 'var(--ink)' }}
                 >
                   <span style={{ fontWeight: 600 }}>{w.word}</span>
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>/{w.symbol}/</span>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--ink-4)' }}>/{ipaLabel(w.symbol)}/</span>
                 </button>
                 <button
                   type="button"

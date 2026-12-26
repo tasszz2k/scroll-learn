@@ -7,6 +7,8 @@ import {
   cancelRecognition,
   isRecognitionSupported,
   recognizeOnce,
+  startContinuousRecognition,
+  type ContinuousRecognizer,
   type RecognizeError,
 } from '../../../../common/speechRecognition';
 import {
@@ -17,8 +19,11 @@ import {
   scoreWordLocal,
   type LocalScoreErrorCode,
 } from '../../../../common/pronScorer/client';
-import { isMissedWord, type SentenceWordScore } from '../../../../common/pronScorer/verdict';
+import { applyBrowserCheck, isCarrierOnly, isMissedWord, type SentenceWordScore } from '../../../../common/pronScorer/verdict';
+import KeyHint from './KeyHint';
+import { useExerciseKeys } from './useExerciseKeys';
 import { gradeWordWithGemini } from './wordGemini';
+import { playSavedAnswerSound } from '../../../playSavedAnswerSound';
 
 interface SpeakAttemptProps {
   target: string;
@@ -49,6 +54,10 @@ interface Attempt {
   phones?: PhoneScore[];
   words?: SentenceWordScore[];
   note?: string;
+  // What the browser engine wrote down. Empty when it recognised nothing.
+  transcript?: string;
+  // The browser result replaced the on-device one.
+  overruled?: boolean;
 }
 
 const LOCAL_FAIL_REASON: Record<LocalScoreErrorCode, string> = {
@@ -69,6 +78,7 @@ const SILENCE_AFTER_SPEECH_MS = 1200;
 const SENTENCE_SILENCE_AFTER_SPEECH_MS = 2000;
 const SILENCE_NO_SPEECH_MS = 4000;
 const SPEECH_LEVEL = 0.12;
+const STOP_WAIT_MS = 1500;
 
 function phoneColor(prob: number): { bg: string; border: string } {
   if (prob >= 0.5) return { bg: 'var(--ok-bg, #e8f5e9)', border: 'var(--ok, #2e7d32)' };
@@ -91,6 +101,16 @@ function verdictColor(v: Verdict): { bg: string; border: string; ink: string } {
     case 'miss':
       return { bg: 'var(--err-bg, #ffebee)', border: 'var(--err, #c62828)', ink: 'var(--err, #c62828)' };
   }
+}
+
+// The on-device check only compares sounds, so its message never says "Heard".
+function localWordMessage(grade: GradeResult, target: string, pairWord?: string | null, overruled?: boolean): string {
+  if (grade.verdict === 'pass') return 'Good.';
+  if (overruled && !grade.heardPairWord) return `Try again. Chrome heard a different word, not "${target}".`;
+  const lead = grade.verdict === 'close' ? 'Close.' : 'Try again.';
+  return grade.heardPairWord && pairWord
+    ? `${lead} Nearer to "${pairWord}" than "${target}".`
+    : `${lead} Listen to the model and focus on the target sound.`;
 }
 
 const notice: React.CSSProperties = {
@@ -124,6 +144,7 @@ export default function SpeakAttempt({
   const [needsKey, setNeedsKey] = useState(false);
   const firstDoneRef = useRef(false);
   const micRef = useRef<MicSession | null>(null);
+  const listenerRef = useRef<ContinuousRecognizer | null>(null);
   const stopTakeRef = useRef<(() => void) | null>(null);
   const onFirstRef = useRef(onFirstResult);
   useEffect(() => { onFirstRef.current = onFirstResult; }, [onFirstResult]);
@@ -164,6 +185,8 @@ export default function SpeakAttempt({
     setTyped('');
     firstDoneRef.current = false;
     return () => {
+      // abort() first: cancelRecognition alone makes a continuous session restart.
+      listenerRef.current?.abort();
       cancelRecognition();
       stopTakeRef.current?.();
       micRef.current?.stop();
@@ -174,6 +197,7 @@ export default function SpeakAttempt({
   const record = useCallback(
     (grade: GradeResult, extra: Partial<Attempt> = {}) => {
       setAttempt({ grade, engine: 'browser', ...extra });
+      playSavedAnswerSound(grade.verdict === 'pass');
       if (!firstDoneRef.current) {
         firstDoneRef.current = true;
         onFirstRef.current?.(grade.verdict === 'pass');
@@ -182,51 +206,61 @@ export default function SpeakAttempt({
     [],
   );
 
-  // Records until the browser recognizer ends, the learner presses Done, or
-  // the level meter shows the word is finished. Recognition is only a fallback
-  // here, so its failure never fails the attempt.
+  // Records until the learner presses Done or the level meter shows the phrase
+  // is finished. The browser recognizer must not end the take: it stops at the
+  // first pause after "I say", which loses the word.
   const recordLocalTake = useCallback(
     async (mic: MicSession, speech: { spokeAt: () => number; lastLoud: () => number }) => {
-      const browser: { grade: GradeResult | null; error: RecognizeError | null } = { grade: null, error: null };
+      let partial = '';
+      const listener = supported
+        ? startContinuousRecognition({
+            lang: 'en-US',
+            onPartial: (text) => {
+              partial = text;
+              setPartial(text);
+            },
+          })
+        : null;
+      listenerRef.current = listener;
+
       const startedAt = Date.now();
       const cleanups: Array<() => void> = [];
-
-      const racers: Promise<void>[] = [
+      await Promise.race([
         new Promise<void>((resolve) => {
           stopTakeRef.current = resolve;
         }),
         new Promise<void>((resolve) => {
-          const id = window.setTimeout(resolve, takeMaxMs + 1000);
+          const id = window.setTimeout(resolve, takeMaxMs);
           cleanups.push(() => window.clearTimeout(id));
         }),
-      ];
-      if (supported) {
-        racers.push(
-          recognizeOnce({ lang: 'en-US', onPartial: setPartial, maxMs: takeMaxMs }).then(
-            (r) => { browser.grade = gradeAttempt({ target, pairWord, alternatives: r.alternatives }); },
-            (e) => { browser.error = e as RecognizeError; },
-          ),
-        );
-      } else {
-        racers.push(
-          new Promise<void>((resolve) => {
-            const id = window.setInterval(() => {
-              const now = Date.now();
-              const spoke = speech.spokeAt() > 0;
-              if (spoke && now - speech.lastLoud() > silenceAfterSpeechMs) resolve();
-              else if (!spoke && now - startedAt > SILENCE_NO_SPEECH_MS) resolve();
-            }, 100);
-            cleanups.push(() => window.clearInterval(id));
-          }),
-        );
-      }
-
-      await Promise.race(racers);
+        new Promise<void>((resolve) => {
+          const id = window.setInterval(() => {
+            const now = Date.now();
+            const spoke = speech.spokeAt() > 0;
+            if (spoke && now - speech.lastLoud() > silenceAfterSpeechMs) resolve();
+            else if (!spoke && now - startedAt > SILENCE_NO_SPEECH_MS) resolve();
+          }, 100);
+          cleanups.push(() => window.clearInterval(id));
+        }),
+      ]);
       cleanups.forEach((fn) => fn());
       stopTakeRef.current = null;
-      cancelRecognition();
       const blob = await mic.stopRecording();
-      return { blob, browser };
+
+      let transcript = '';
+      if (listener) {
+        const final = await Promise.race([
+          listener.stop(),
+          new Promise<string>((resolve) => window.setTimeout(() => resolve(partial), STOP_WAIT_MS)),
+        ]);
+        listener.abort();
+        listenerRef.current = null;
+        transcript = (final || partial).trim();
+      }
+      const grade = transcript
+        ? gradeAttempt({ target, pairWord, alternatives: [{ transcript, confidence: 1 }] })
+        : null;
+      return { blob, browser: { grade, transcript } };
     },
     [supported, target, pairWord, takeMaxMs, silenceAfterSpeechMs],
   );
@@ -264,6 +298,7 @@ export default function SpeakAttempt({
       if (engine === 'local') {
         const { blob, browser } = await recordLocalTake(mic, { spokeAt: () => spokeAt, lastLoud: () => lastLoud });
         setPhase('grading');
+        const transcript = supported ? browser.transcript : undefined;
         const fallbackMessage = (reason: string) => {
           const silent = mic.peak() < 0.03;
           setMessage(
@@ -273,7 +308,7 @@ export default function SpeakAttempt({
           );
         };
         if (!blob) {
-          if (browser.grade) record(browser.grade, { note: 'Used browser check: the recording was empty' });
+          if (browser.grade) record(browser.grade, { transcript, note: 'Used browser check: the recording was empty' });
           else fallbackMessage('the recording was empty');
           return;
         }
@@ -287,20 +322,28 @@ export default function SpeakAttempt({
             const heard = out.grade.verdict === 'pass' ? out.grade.heard : browser.grade?.heard || out.grade.heard;
             record(
               { ...out.grade, heard },
-              { engine: 'local', tip: out.tip, score: Math.round(out.sentenceProb * 100), words: out.words },
+              { engine: 'local', transcript, tip: out.tip, score: Math.round(out.sentenceProb * 100), words: out.words },
             );
           } else {
             const out = await scoreWordLocal(blob, { target, pairWord });
-            record(
-              { ...out.grade, heard: out.grade.heard || browser.grade?.heard || '' },
-              { engine: 'local', tip: out.tip, score: Math.round(out.wordProb * 100), phones: out.phones },
-            );
+            const grade = applyBrowserCheck(out.grade, browser.grade);
+            // Sound scores describe the expected word, so they mislead when the
+            // browser heard a different one.
+            const overruled = grade !== out.grade;
+            record(grade, {
+              engine: 'local',
+              transcript,
+              overruled,
+              tip: overruled ? undefined : out.tip,
+              score: overruled ? undefined : Math.round(out.wordProb * 100),
+              phones: overruled ? undefined : out.phones,
+            });
           }
         } catch (err) {
           const reason = err instanceof LocalScoreError
             ? LOCAL_FAIL_REASON[err.code]
             : 'the on-device check failed';
-          if (browser.grade) record(browser.grade, { note: `Used browser check: ${reason}` });
+          if (browser.grade) record(browser.grade, { transcript, note: `Used browser check: ${reason}` });
           else fallbackMessage(reason);
         }
         return;
@@ -313,9 +356,11 @@ export default function SpeakAttempt({
       });
       const browserGrade = gradeAttempt({ target, pairWord, alternatives: result.alternatives });
 
+      const transcript = result.alternatives[0]?.transcript.trim() ?? '';
+
       // The Gemini prompt grades one word, so a sentence uses the browser result.
       if (engine === 'gemini' && sentence) {
-        record(browserGrade, { note: 'The Gemini check is for single words. Used the browser check.' });
+        record(browserGrade, { transcript, note: 'The Gemini check is for single words. Used the browser check.' });
         return;
       }
 
@@ -329,14 +374,14 @@ export default function SpeakAttempt({
             const verdict: Verdict = r.targetSoundOk && r.score >= 75 ? 'pass' : r.score >= 50 ? 'close' : 'miss';
             record(
               { verdict, heard: r.heard, similarity: r.score / 100, heardPairWord: !!pairWord && r.heard === pairWord.toLowerCase() },
-              { engine: 'gemini', tip: r.tip, score: r.score },
+              { engine: 'gemini', transcript, tip: r.tip, score: r.score },
             );
             return;
           }
           setMessage(`Gemini check failed (${out.error}). Used the browser result instead.`);
         }
       }
-      record(browserGrade);
+      record(browserGrade, { transcript });
     } catch (err) {
       const e = err as RecognizeError;
       const peak = mic.peak();
@@ -359,7 +404,7 @@ export default function SpeakAttempt({
       setPartial('');
       setPhase('idle');
     }
-  }, [phase, engine, sentence, target, pairWord, targetSymbol, contrastSymbol, record, recordLocalTake]);
+  }, [phase, engine, supported, sentence, target, pairWord, targetSymbol, contrastSymbol, record, recordLocalTake]);
 
   function handleTyped(ev: React.FormEvent<HTMLFormElement>) {
     ev.preventDefault();
@@ -367,11 +412,21 @@ export default function SpeakAttempt({
     record(gradeAttempt({ target, pairWord, alternatives: [{ transcript: typed, confidence: 1 }] }));
   }
 
+  // Space starts a take and, for the on-device check, ends it (same as Done).
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useExerciseKeys(rootRef, {
+    ' ': phase === 'idle' && canRecord
+      ? () => void handleRecord()
+      : phase === 'recording' && isLocal
+        ? () => stopTakeRef.current?.()
+        : undefined,
+  });
+
   const busy = phase !== 'idle';
   const colors = attempt ? verdictColor(attempt.grade.verdict) : null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div ref={rootRef} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {canRecord ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -389,10 +444,11 @@ export default function SpeakAttempt({
               }}
             >
               {phase === 'starting' ? 'Opening mic...' : phase === 'recording' ? 'Listening...' : phase === 'grading' ? 'Checking...' : 'Record'}
+              {(phase === 'idle' || (phase === 'recording' && isLocal)) && <KeyHint>Space</KeyHint>}
             </button>
             {phase === 'recording' && isLocal && (
               <button type="button" className="btn btn-ghost" style={{ padding: '10px 14px', fontSize: 13 }} onClick={() => stopTakeRef.current?.()}>
-                Done
+                Done<KeyHint>Space</KeyHint>
               </button>
             )}
             {!isLocal && !isPhrase && (
@@ -473,7 +529,18 @@ export default function SpeakAttempt({
 
       {attempt && colors && (
         <div style={{ padding: '10px 12px', background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 6, fontSize: 13, color: 'var(--ink)' }}>
-          <div style={{ color: colors.ink, fontWeight: 600 }}>{verdictMessage(attempt.grade, target, pairWord)}</div>
+          <div style={{ color: colors.ink, fontWeight: 600 }}>{/* The on-device check has no transcript, so a pass must not claim one. */}
+            {attempt.engine === 'local' && !attempt.words
+              ? localWordMessage(attempt.grade, target, pairWord, attempt.overruled)
+              : verdictMessage(attempt.grade, target, pairWord)}</div>
+          {attempt.transcript !== undefined && (
+            <div style={{ marginTop: 4 }}>
+              You said: {attempt.transcript ? <strong>"{attempt.transcript}"</strong> : <span style={{ color: 'var(--ink-3)' }}>no words recognised</span>}
+              {attempt.transcript && !attempt.words && isCarrierOnly(attempt.transcript) && (
+                <span style={{ color: 'var(--ink-3)' }}> (Chrome missed the last word)</span>
+              )}
+            </div>
+          )}
           {attempt.tip && <div style={{ marginTop: 4, color: 'var(--ink-2)' }}>{attempt.tip}</div>}
           {attempt.words && attempt.words.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }} aria-label="Score for each word">
@@ -518,7 +585,9 @@ export default function SpeakAttempt({
             </div>
           )}
           <div className="mono" style={{ fontSize: 11, color: 'var(--ink-4)', marginTop: 4 }}>
-            {attempt.engine === 'gemini'
+            {attempt.overruled
+              ? null
+              : attempt.engine === 'gemini'
               ? `Gemini score ${attempt.score}`
               : attempt.engine === 'local'
                 ? `On-device score ${attempt.score}`

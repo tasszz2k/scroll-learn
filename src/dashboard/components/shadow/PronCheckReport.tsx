@@ -1,4 +1,5 @@
 import type { PronCheckReport, ShadowScript } from '../../../common/types';
+import { ipaLabel } from '../../../common/pronAudio/ipa';
 
 interface PronCheckReportProps {
   script: ShadowScript;
@@ -138,7 +139,7 @@ export default function PronCheckReportView({ script, report, onDrillPhoneme }: 
                               type="button"
                               onClick={() => onDrillPhoneme?.(sym)}
                               className="mono"
-                              title={onDrillPhoneme ? `Drill /${sym}/ in the Foundation tab` : `/${sym}/`}
+                              title={onDrillPhoneme ? `Drill /${ipaLabel(sym)}/ in the Foundation tab` : `/${ipaLabel(sym)}/`}
                               style={{
                                 padding: '0 4px',
                                 fontSize: 11,
@@ -149,7 +150,7 @@ export default function PronCheckReportView({ script, report, onDrillPhoneme }: 
                                 cursor: onDrillPhoneme ? 'pointer' : 'default',
                               }}
                             >
-                              /{sym}/
+                              /{ipaLabel(sym)}/
                             </button>
                           ))}
                           {isUncertain && (

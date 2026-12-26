@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Card, Deck, Grade, Settings } from '@/common/types';
 import { gradeAnswer } from '@/common/grading';
+import { playAnswerSound } from '../common/answerSound';
 import AnswerFeedback from '../dashboard/components/study/AnswerFeedback';
 import QuizCard from '../dashboard/components/study/QuizCard';
 import { shuffleArray } from '../dashboard/components/study/utils';
@@ -93,6 +94,7 @@ export default function SidebarStudy({
   async function handleAnswer(userAnswer: string | number | number[]) {
     if (!currentCard) return;
     const grade = gradeAnswer(currentCard, userAnswer, settings);
+    playAnswerSound(grade >= 2, settings.answerSounds);
     setLastGrade(grade);
     setLastAnswer(userAnswer);
     try {
