@@ -14,7 +14,7 @@ import {
 } from '../../../common/notebookExport';
 import { useNotebookAutosave } from '../../hooks/useNotebookAutosave';
 import EditorialHeader from '../EditorialHeader';
-import { useDialogs } from './Dialogs';
+import { useDialogs } from './useDialogs';
 import FolderTree from './FolderTree';
 import NotebookAiPanel from './NotebookAiPanel';
 import NotebookEditor, {

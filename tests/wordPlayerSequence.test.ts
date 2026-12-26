@@ -13,8 +13,8 @@ vi.mock('../src/common/pronAudio/playWord', () => ({
 }));
 
 let player: WordPlayer;
-function Probe() {
-  player = useWordPlayer();
+function Probe({ onRender }: { onRender: (value: WordPlayer) => void }) {
+  onRender(useWordPlayer());
   return null;
 }
 
@@ -23,7 +23,7 @@ describe('useWordPlayer.playEach', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.useFakeTimers();
     played.length = 0;
-    act(() => createRoot(document.createElement('div')).render(createElement(Probe)));
+    act(() => createRoot(document.createElement('div')).render(createElement(Probe, { onRender: (value: WordPlayer) => { player = value; } })));
   });
   afterEach(() => {
     vi.useRealTimers();

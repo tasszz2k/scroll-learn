@@ -49,14 +49,8 @@ export default function DeckDropdown({
   const listRef = useRef<HTMLDivElement>(null);
 
   const options = useMemo<OptionRow[]>(() => {
-    let aggLearned = 0;
-    let aggTotal = 0;
     const rest: OptionRow[] = decks.map(d => {
       const progress = progressByDeck?.get(d.id);
-      if (progress) {
-        aggLearned += progress.learned;
-        aggTotal += progress.total;
-      }
       return {
         id: d.id,
         name: d.name,
@@ -65,6 +59,8 @@ export default function DeckDropdown({
         progress,
       };
     });
+    const aggLearned = rest.reduce((sum, row) => sum + (row.progress?.learned ?? 0), 0);
+    const aggTotal = rest.reduce((sum, row) => sum + (row.progress?.total ?? 0), 0);
     const all: OptionRow = {
       id: '',
       name: allLabel,
