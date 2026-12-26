@@ -8,9 +8,9 @@ no re-downloading.
 
 ---
 
-## Recommended: install from the landing page
+## Recommended: install from the install page
 
-Visit **<https://tasszz2k.github.io/scroll-learn/>** -- the page detects your
+Visit **<https://tasszz2k.github.io/scroll-learn/install.html>** -- the page detects your
 operating system and shows the matching download button. The macOS and
 Windows flows are described below; both end at the same place (a working
 extension with a one-click "Update now" button).
@@ -19,7 +19,7 @@ extension with a one-click "Update now" button).
 
 ## macOS
 
-### One-click install (landing page)
+### One-click install (install page)
 
 1. Click **Download installer** -- you get `scroll-learn-installer.zip`.
 2. **Double-click the zip** in Finder to extract `install.command`.
@@ -60,7 +60,7 @@ This downloads the latest release into `~/.scroll-learn/`, opens
 
 ## Windows
 
-### One-click install (landing page)
+### One-click install (install page)
 
 1. Click **Download installer** -- you get `install.bat`.
 2. **Double-click `install.bat`** in File Explorer.

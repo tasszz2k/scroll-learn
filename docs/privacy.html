@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ScrollLearn - Privacy Policy</title>
+    <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
     <meta name="description" content="Privacy policy for ScrollLearn and the owner's personal Gmail tool." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -85,7 +86,7 @@
       <div class="eyebrow"><a href="./">Scroll &middot; Learn</a> / Privacy</div>
       <h1 class="display">Privacy <em>policy</em>.</h1>
       <p class="lead">
-        Effective November 16, 2026. This page covers the ScrollLearn Chrome
+        Effective December 26, 2026. This page covers the ScrollLearn Chrome
         extension and the owner's personal Gmail tool. Both are personal,
         open-source projects by Tass.
       </p>
@@ -94,27 +95,41 @@
 
       <h2>ScrollLearn extension</h2>
       <ul>
-        <li>
-          All your data (decks, cards, notes, notebooks, settings, and stats)
-          stays in your browser, in <code>chrome.storage.local</code> and
-          IndexedDB. ScrollLearn has no server and no account system.
-        </li>
-        <li>ScrollLearn has no analytics, no tracking, and no ads.</li>
-        <li>
-          Some features send data to third-party services, only when you use
-          them:
-          <ul>
-            <li>Translation of a captured word or sentence: Google Translate.</li>
-            <li>Word family lookup for English words: Datamuse.</li>
-            <li>AI assist: Google Gemini, in your own Gemini session or with your own API key.</li>
-            <li>Text-to-speech: ElevenLabs or the Kokoro Hugging Face Space, with your own key.</li>
-            <li>Update check: the GitHub Releases API.</li>
-          </ul>
-        </li>
-        <li>
-          API keys that you enter stay in your browser. ScrollLearn sends them
-          only to the service that they belong to.
-        </li>
+        <li>ScrollLearn has no server, no account system, no analytics, and no ads.</li>
+        <li>Your data (decks, cards, notes, notebooks, PDF annotations, settings, and stats) stays in your browser, in <code>chrome.storage.local</code> and IndexedDB.</li>
+        <li>The developer does not receive, sell, or share your data.</li>
+      </ul>
+
+      <h2>What the extension reads</h2>
+      <ul>
+        <li>On Facebook, YouTube, and Instagram, it reads page content to place quizzes and to hide posts and videos. This happens on your device.</li>
+        <li>On other pages, it reads the text that you capture.</li>
+        <li>Focus check-in records the domains and page titles of the sites that you use, and the time on each. The records stay in your browser. You can delete them in Settings.</li>
+        <li>It uses the microphone only when you record a pronunciation attempt.</li>
+        <li>It reads the clipboard only when you click Save copied text.</li>
+      </ul>
+
+      <h2>Data that goes to other services</h2>
+      <p>These features send data only when you use them or turn them on. Each service has its own privacy policy.</p>
+      <ul>
+        <li>Translation of captured or pointed-at words and sentences: Google Translate.</li>
+        <li>Word family lookup for English words: Datamuse.</li>
+        <li>AI help and quiz generation: Google Gemini. It receives the card, note, or notebook text that you ask about.</li>
+        <li>Optional Gemini pronunciation check: Google Gemini receives your voice recording.</li>
+        <li>Speech recognition: your browser can send your voice to its recognition service (in Chrome, Google).</li>
+        <li>On-device pronunciation check: the model downloads from Hugging Face. The update button also asks Hugging Face and the npm registry for the latest version.</li>
+        <li>Text-to-speech: ElevenLabs or Kokoro on Hugging Face receives the text, with your own key.</li>
+        <li>Word audio and IPA: Merriam-Webster (with your own key), Cambridge, Oxford, Google, Open Dictionary, and Free Dictionary receive the word.</li>
+        <li>Videos: the sound lab loads thumbnails and players from YouTube.</li>
+        <li>Fonts: extension pages and this website load fonts from Google Fonts.</li>
+        <li>Updates: GitHub, to find and download new releases.</li>
+      </ul>
+
+      <h2>API keys and backups</h2>
+      <ul>
+        <li>API keys that you enter stay in your browser. ScrollLearn sends each key only to the service that it belongs to.</li>
+        <li>A backup file is saved on your computer. It contains API keys only if you select that option.</li>
+        <li>To delete all extension data, remove the extension in Chrome.</li>
       </ul>
 
       <h2>Personal Gmail tool</h2>

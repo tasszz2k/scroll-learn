@@ -3,7 +3,7 @@
 # Usage (PowerShell):
 #   powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn/main/install.ps1 | iex"
 #
-# Or download and double-click install.bat from the landing page.
+# Or download and double-click install.bat from the install page.
 #
 # Downloads the latest release, extracts to %USERPROFILE%\.scroll-learn\,
 # and registers the auto-updater (HKCU Native Messaging registry entry)

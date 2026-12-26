@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://tasszz2k.github.io/scroll-learn/"><img alt="Install" src="https://img.shields.io/badge/Install-macOS%20%7C%20Windows-c96442?style=for-the-badge"></a>
+  <a href="https://tasszz2k.github.io/scroll-learn/install.html"><img alt="Install" src="https://img.shields.io/badge/Install-macOS%20%7C%20Windows-c96442?style=for-the-badge"></a>
 </p>
 
 <p align="center">
@@ -117,7 +117,7 @@ You scroll every day. ScrollLearn uses that time.
 
 ScrollLearn is not in the Chrome Web Store. The installer downloads the latest release and helps you load it.
 
-1. Open the [install page](https://tasszz2k.github.io/scroll-learn/).
+1. Open the [install page](https://tasszz2k.github.io/scroll-learn/install.html).
 2. Download the installer for macOS or Windows.
 3. Run the installer and follow its instructions.
 
@@ -211,4 +211,4 @@ Report problems in [GitHub issues](https://github.com/tasszz2k/scroll-learn/issu
 
 ## License
 
-MIT
+[MIT](LICENSE). Bundled third-party files keep their own licenses.

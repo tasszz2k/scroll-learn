@@ -4,423 +4,75 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ScrollLearn - Turn scrolling into learning</title>
-    <link rel="icon" href="images/icon128.png" />
+    <meta name="description" content="A free Chrome extension that puts spaced-repetition flashcards in your social feed, hides Reels, Shorts and ads, and trains American English pronunciation." />
+    <link rel="icon" type="image/svg+xml" href="images/logo.svg" />
+    <link rel="icon" type="image/png" href="images/icon128.png" />
     <link rel="canonical" href="https://tasszz2k.github.io/scroll-learn/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://tasszz2k.github.io/scroll-learn/" />
     <meta property="og:title" content="ScrollLearn - Turn scrolling into learning" />
-    <meta property="og:description" content="Flashcards in your social feed, fewer distractions, and American English pronunciation practice." />
+    <meta property="og:description" content="A free Chrome extension that puts spaced-repetition flashcards in your social feed, hides Reels, Shorts and ads, and trains American English pronunciation." />
     <meta property="og:image" content="https://tasszz2k.github.io/scroll-learn/images/quiz.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="description" content="A Chrome extension that puts spaced-repetition flashcards in your social feed, hides Reels, Shorts and ads, and trains American English pronunciation. macOS and Windows." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <style>
-      :root {
-        --paper: #f5f1eb;
-        --ink: #2a2620;
-        --ink-3: #6b655c;
-        --ink-4: #9a9388;
-        --rule: #d9d2c5;
-        --clay: #c96442;
-        --clay-soft: #fbf1e2;
-        --leaf: #5a7a4a;
-      }
-      * { box-sizing: border-box; }
-      html, body { margin: 0; padding: 0; }
-      body {
-        background: var(--paper);
-        color: var(--ink);
-        font-family: 'Inter', system-ui, sans-serif;
-        font-size: 16px;
-        line-height: 1.55;
-        -webkit-font-smoothing: antialiased;
-      }
-      a { color: var(--clay); text-decoration: underline; text-underline-offset: 3px; }
-      a:hover { color: var(--ink); }
-
-      .wrap { max-width: 720px; margin: 0 auto; padding: 64px 24px 96px; }
-      .eyebrow {
-        font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 11px;
-        letter-spacing: 0.18em;
-        text-transform: uppercase;
-        color: var(--ink-3);
-      }
-      .display {
-        font-family: 'DM Serif Display', Georgia, serif;
-        font-weight: 400;
-        line-height: 1.05;
-        margin: 12px 0 0;
-        font-size: 56px;
-      }
-      .display em { color: var(--clay); font-style: italic; }
-      .lead { color: var(--ink-3); font-size: 18px; margin: 18px 0 0; max-width: 56ch; }
-
-      .mark {
-        display: inline-flex; align-items: center; justify-content: center;
-        width: 46px; height: 46px;
-        background: var(--ink); border-radius: 8px;
-        margin-bottom: 8px;
-      }
-
-      .rule {
-        height: 1px; background: var(--rule); margin: 48px 0;
-        border: 0;
-      }
-
-      .step-num {
-        font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 11px; color: var(--clay); letter-spacing: 0;
-        display: inline-block; min-width: 28px;
-      }
-      .steps { counter-reset: s; padding: 0; margin: 0; list-style: none; }
-      .steps li {
-        position: relative; padding: 16px 0 16px 44px;
-        border-bottom: 1px solid var(--rule);
-      }
-      .steps li:last-child { border-bottom: 0; }
-      .steps li::before {
-        counter-increment: s;
-        content: counter(s, decimal-leading-zero);
-        position: absolute; left: 0; top: 18px;
-        font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 11px; color: var(--clay);
-      }
-      .steps strong { font-weight: 600; }
-
-      .cta-row {
-        display: flex; gap: 12px; flex-wrap: wrap;
-        margin-top: 28px;
-      }
-      .btn {
-        display: inline-flex; align-items: center; gap: 10px;
-        padding: 14px 22px;
-        border-radius: 999px; cursor: pointer;
-        font-family: 'Inter', system-ui, sans-serif;
-        font-weight: 500; font-size: 14px;
-        text-decoration: none; border: 0;
-        transition: transform 80ms ease, background 120ms ease;
-      }
-      .btn:hover { transform: translateY(-1px); }
-      .btn:active { transform: translateY(0); }
-      .btn-clay { background: var(--clay); color: #fbf8f2; }
-      .btn-clay:hover { background: #b85838; color: #fbf8f2; }
-      .btn-ghost {
-        background: transparent; color: var(--ink);
-        border: 1px solid var(--rule);
-      }
-      .btn-ghost:hover { background: rgba(0,0,0,0.03); }
-      .btn .ico { font-size: 16px; line-height: 1; }
-
-      .cmd {
-        font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 13px;
-        background: #efe9dc;
-        border: 1px solid var(--rule);
-        border-radius: 8px;
-        padding: 14px 16px;
-        white-space: pre-wrap; word-break: break-all;
-        margin: 16px 0 0;
-        position: relative;
-      }
-      .cmd-copied {
-        position: absolute; right: 12px; top: 12px;
-        font-size: 11px; color: var(--leaf);
-        opacity: 0; transition: opacity 200ms ease;
-      }
-      .cmd-copied.show { opacity: 1; }
-
-      .os-toggle {
-        display: inline-flex;
-        background: #efe9dc;
-        border: 1px solid var(--rule);
-        border-radius: 999px;
-        padding: 4px;
-        gap: 2px;
-        margin: 28px 0 0;
-      }
-      .os-toggle button {
-        appearance: none;
-        background: transparent;
-        border: 0;
-        color: var(--ink-3);
-        font-family: 'Inter', system-ui, sans-serif;
-        font-size: 13px;
-        font-weight: 500;
-        padding: 6px 14px;
-        border-radius: 999px;
-        cursor: pointer;
-      }
-      .os-toggle button.active {
-        background: var(--paper);
-        color: var(--ink);
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-      }
-      .os-only { display: none; }
-      .os-only.active { display: block; }
-      .os-only.cta-row.active { display: flex; }
-
-      .panel {
-        background: #fbf8f2;
-        border: 1px solid var(--rule);
-        border-radius: 12px;
-        padding: 24px;
-        margin: 28px 0;
-      }
-      .panel h3 {
-        font-family: 'DM Serif Display', Georgia, serif;
-        font-weight: 400; margin: 0 0 4px;
-        font-size: 22px;
-      }
-      .panel p { margin: 0; color: var(--ink-3); font-size: 14px; }
-
-      .section-title {
-        font-family: 'DM Serif Display', Georgia, serif;
-        font-weight: 400;
-        line-height: 1.1;
-        font-size: 38px;
-        margin: 12px 0 0;
-      }
-      .section-title em { color: var(--clay); font-style: italic; }
-      .section-lead {
-        color: var(--ink-3);
-        font-size: 16px;
-        margin: 14px 0 0;
-        max-width: 56ch;
-      }
-
-      .features {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 18px;
-        margin-top: 28px;
-      }
-      .feature {
-        border: 1px solid var(--rule);
-        background: #fbf8f2;
-        border-radius: 12px;
-        padding: 20px 22px;
-      }
-      .feature-index {
-        font-family: 'JetBrains Mono', ui-monospace, monospace;
-        font-size: 11px;
-        letter-spacing: 0.1em;
-        color: var(--clay);
-        margin-bottom: 6px;
-      }
-      .feature-name {
-        font-family: 'DM Serif Display', Georgia, serif;
-        font-size: 20px;
-        line-height: 1.15;
-        margin: 0 0 8px;
-      }
-      .feature-body {
-        margin: 0;
-        font-size: 13.5px;
-        color: var(--ink-3);
-        line-height: 1.6;
-      }
-      .feature-body code {
-        background: #efe9dc;
-        padding: 1px 5px;
-        border-radius: 4px;
-        font-size: 12px;
-      }
-
-      @media (max-width: 560px) {
-        .features { grid-template-columns: 1fr; gap: 14px; }
-        .section-title { font-size: 30px; }
-      }
-
-      .small {
-        font-size: 13px; color: var(--ink-3);
-      }
-      .small a { color: var(--ink-3); }
-
-      .footer {
-        margin-top: 64px;
-        padding-top: 24px;
-        border-top: 1px solid var(--rule);
-        font-size: 12px; color: var(--ink-4);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
-      }
-      .footer a { color: var(--ink-4); }
-      .footer-author { white-space: nowrap; }
-
-      .shot {
-        display: block; width: 100%; height: auto;
-        border: 1px solid var(--rule); border-radius: 12px;
-        margin-top: 28px;
-      }
-      .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
-      .gallery figure { margin: 0; }
-      figcaption { font-size: 13px; color: var(--ink-3); margin-top: 8px; }
-      details { border-bottom: 1px solid var(--rule); padding: 16px 0; }
-      summary { cursor: pointer; font-weight: 500; }
-      details p { margin: 10px 0 0; color: var(--ink-3); font-size: 14px; }
-
-      @media (max-width: 560px) {
-        .gallery { grid-template-columns: 1fr; }
-        .display { font-size: 40px; }
-        .wrap { padding: 40px 20px 64px; }
-      }
-    </style>
+    <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="wrap">
-      <div class="mark" aria-hidden="true">
-        <svg width="28" height="28" viewBox="0 0 64 64">
-          <rect x="14" y="16" width="36" height="3" fill="#FBF8F2" />
-          <rect x="14" y="26" width="28" height="3" fill="#FBF8F2" />
-          <rect x="14" y="36" width="32" height="3" fill="#FBF8F2" />
-          <path d="M 50 12 Q 60 32 50 52" fill="none" stroke="#C96442" stroke-width="3" stroke-linecap="round" />
-          <circle cx="50" cy="46" r="3" fill="#C96442" />
-        </svg>
-      </div>
-      <div class="eyebrow">Scroll &middot; Learn</div>
-      <h1 class="display">Turn scrolling into <em>learning</em>.</h1>
-      <p class="lead">
-        ScrollLearn is a free Chrome extension. It puts flashcards in your
-        Facebook, YouTube, and Instagram feeds, hides distractions, and trains
-        your American English pronunciation. For macOS and Windows.
-      </p>
+    <div class="wrap wide">
+      <nav class="nav" aria-label="Main">
+        <a class="brand" href="./"><img src="images/logo.svg" alt="" />ScrollLearn</a>
+        <a href="#features">Features</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/tasszz2k/scroll-learn">GitHub</a>
+        <a class="btn btn-clay" href="install.html">Install</a>
+      </nav>
 
-      <div class="os-toggle" role="tablist" aria-label="Choose operating system">
-        <button data-os="mac" type="button" role="tab" aria-selected="true">macOS</button>
-        <button data-os="windows" type="button" role="tab" aria-selected="false">Windows</button>
-      </div>
-
-      <div class="cta-row os-only os-mac active">
-        <a class="btn btn-clay"
-           href="install.zip"
-           download="scroll-learn-installer.zip"
-           type="application/zip">
-          <span class="ico">&#x2193;</span>
-          Download installer
-        </a>
-        <button class="btn btn-ghost" data-copy="mac" type="button">
-          <span class="ico">&#x2398;</span>
-          Copy install command
-        </button>
-      </div>
-      <div class="cmd os-only os-mac active" data-cmd="mac">
-curl -fsSL https://raw.githubusercontent.com/tasszz2k/scroll-learn/main/install.sh | bash
-        <span class="cmd-copied">copied</span>
-      </div>
-
-      <div class="cta-row os-only os-windows">
-        <a class="btn btn-clay"
-           href="install.bat"
-           download="install.bat"
-           type="application/octet-stream">
-          <span class="ico">&#x2193;</span>
-          Download installer
-        </a>
-        <button class="btn btn-ghost" data-copy="windows" type="button">
-          <span class="ico">&#x2398;</span>
-          Copy install command
-        </button>
-      </div>
-      <div class="cmd os-only os-windows" data-cmd="windows">
-powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn/main/install.ps1 | iex"
-        <span class="cmd-copied">copied</span>
-      </div>
-
-      <img class="shot" src="images/quiz.png" width="1600" height="1000"
-           alt="A ScrollLearn flashcard quiz on top of a sample social feed" />
-
-      <hr class="rule" />
-
-      <div class="eyebrow">After clicking download</div>
-      <ol class="steps os-only os-mac active">
-        <li>
-          <strong>Open Downloads</strong> in Finder and <strong>double-click <code>scroll-learn-installer.zip</code></strong>
-          to extract <code>install.command</code>.
-        </li>
-        <li>
-          <strong>Right-click <code>install.command</code> &rarr; Open</strong>
-          (the first time only; macOS warns about unsigned scripts; click <em>Open</em>).
-        </li>
-        <li>
-          A Terminal window opens and runs the installer.
-          It downloads the latest release into <code>~/.scroll-learn/</code>.
-        </li>
-        <li>
-          The installer <strong>opens Chrome</strong> at <code>chrome://extensions</code>
-          and a <strong>Finder window</strong> with the <code>extension</code> folder highlighted.
-          Toggle <strong>Developer mode</strong> in Chrome, then <strong>drag the highlighted
-          <code>extension</code> folder onto the Chrome tab</strong>. Chrome loads it.
-          <br />
-          <em>Prefer Load unpacked?</em> Click it, then press <kbd>&#x2318; Shift .</kbd> to
-          reveal the hidden <code>~/.scroll-learn</code> folder (or <kbd>&#x2318; Shift G</kbd>
-          to type the path).
-        </li>
-        <li>
-          <strong>Copy the extension ID</strong> from the ScrollLearn card and paste it back into Terminal.
-        </li>
-        <li>
-          Reload the extension once. <strong>Done.</strong> Future updates appear as a one-click banner.
-        </li>
-      </ol>
-
-      <ol class="steps os-only os-windows">
-        <li>
-          <strong>Open Downloads</strong> in File Explorer and <strong>double-click <code>install.bat</code></strong>.
-        </li>
-        <li>
-          If <strong>Windows SmartScreen</strong> warns &ldquo;Windows protected your PC&rdquo;,
-          click <strong>More info</strong> &rarr; <strong>Run anyway</strong>
-          (the first time only; the installer is open source).
-        </li>
-        <li>
-          A Command Prompt window opens and runs the PowerShell installer.
-          It downloads the latest release into <code>%USERPROFILE%\.scroll-learn\</code>.
-          <br />
-          <em>If Python is missing</em>, the installer points you at
-          <code>winget install Python.Python.3</code>. Install it,
-          then re-run.
-        </li>
-        <li>
-          The installer <strong>opens Chrome</strong> at <code>chrome://extensions</code>
-          and an <strong>Explorer window</strong> with the <code>extension</code> folder selected.
-          Toggle <strong>Developer mode</strong> in Chrome, then <strong>drag the highlighted
-          <code>extension</code> folder onto the Chrome tab</strong>. Chrome loads it.
-          <br />
-          <em>Prefer Load unpacked?</em> Click it, then paste
-          <code>%USERPROFILE%\.scroll-learn\extension</code> into the dialog.
-        </li>
-        <li>
-          <strong>Copy the extension ID</strong> from the ScrollLearn card and paste it back into PowerShell.
-        </li>
-        <li>
-          Reload the extension once. <strong>Done.</strong> Future updates appear as a one-click banner.
-        </li>
-      </ol>
-
-      <div class="panel">
-        <h3>Updates from now on</h3>
-        <p>
-          The dashboard shows a banner when a new release is out. Click
-          <em>Update now</em>, the new version installs in a few seconds, and the
-          extension reloads. No terminal, no downloads.
+      <header class="hero">
+        <div class="eyebrow">Free and open source Chrome extension</div>
+        <h1 class="display">Turn scrolling into <em>learning</em>.</h1>
+        <p class="lead">
+          Flashcards in your Facebook, YouTube, and Instagram feeds. Fewer
+          distractions. Better American English pronunciation.
         </p>
+        <div class="cta-row">
+          <a class="btn btn-clay" href="install.html">Install ScrollLearn</a>
+          <a class="btn btn-ghost" href="https://github.com/tasszz2k/scroll-learn">View on GitHub</a>
+        </div>
+        <img class="shot" src="images/quiz.png" width="1600" height="1000"
+             alt="A ScrollLearn flashcard quiz on top of a sample social feed" />
+      </header>
+
+      <hr class="rule" />
+
+      <div class="eyebrow">How it works</div>
+      <h2 class="section-title">Three <em>steps</em>.</h2>
+      <div class="how">
+        <div class="feature">
+          <div class="feature-index">01 / Step</div>
+          <h3 class="feature-name">Add cards</h3>
+          <p class="feature-body">Create a deck or import your list.</p>
+        </div>
+        <div class="feature">
+          <div class="feature-index">02 / Step</div>
+          <h3 class="feature-name">Scroll as usual</h3>
+          <p class="feature-body">A card appears after every few posts.</p>
+        </div>
+        <div class="feature">
+          <div class="feature-index">03 / Step</div>
+          <h3 class="feature-name">Answer and remember</h3>
+          <p class="feature-body">Difficult cards come back sooner.</p>
+        </div>
       </div>
 
       <hr class="rule" />
 
-      <div class="eyebrow">What's inside</div>
+      <div class="eyebrow" id="features">Features</div>
       <h2 class="section-title">More than a <em>flashcard</em> app.</h2>
-      <p class="section-lead">One extension for study, focus, and English practice.</p>
-
       <div class="features">
         <div class="feature">
           <div class="feature-index">01 / Learn</div>
@@ -454,32 +106,58 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
         </div>
       </div>
 
-      <hr class="rule" />
-
-      <div class="eyebrow">Screenshots</div>
-      <h2 class="section-title">See it <em>work</em>.</h2>
-      <div class="gallery">
-        <figure>
-          <img class="shot" src="images/study.png" alt="Study session with a card queue" loading="lazy" width="1600" height="1000" />
-          <figcaption>Study sessions with a clear queue</figcaption>
-        </figure>
-        <figure>
-          <img class="shot" src="images/speaking.png" alt="Grid of American English sounds" loading="lazy" width="1600" height="1000" />
-          <figcaption>A lab for every sound</figcaption>
-        </figure>
-        <figure>
-          <img class="shot" src="images/decks.png" alt="Deck list with due cards and streak" loading="lazy" width="1600" height="1000" />
-          <figcaption>Decks, due cards, and streaks</figcaption>
-        </figure>
-        <figure>
-          <img class="shot" src="images/notebooks.png" alt="Markdown notebook editor with a folder tree" loading="lazy" width="1600" height="1000" />
-          <figcaption>Notebooks for your own notes</figcaption>
-        </figure>
+      <div class="row">
+        <div class="text">
+          <div class="eyebrow">Study</div>
+          <h3>Remember what you learn</h3>
+          <ul>
+            <li>Study sessions in the dashboard and the side panel</li>
+            <li>Extra notes on the back of each card</li>
+            <li>Import from text, CSV, or JSON</li>
+          </ul>
+        </div>
+        <img class="shot " src="images/study.png" alt="Study session with a card queue" width="1600" height="1000" loading="lazy" />
+      </div>
+      <div class="row">
+        <div class="text">
+          <div class="eyebrow">Speak</div>
+          <h3>Train your ear, then your mouth</h3>
+          <ul>
+            <li>48 American English sounds with videos and drills</li>
+            <li>Listening dictation and spelling practice</li>
+            <li>A pronunciation check on your device</li>
+          </ul>
+        </div>
+        <img class="shot " src="images/speaking.png" alt="Grid of American English sounds" width="1600" height="1000" loading="lazy" />
+      </div>
+      <div class="row">
+        <div class="text">
+          <div class="eyebrow">Focus</div>
+          <h3>Scroll less, see more</h3>
+          <ul>
+            <li>Block Reels, Shorts, and sponsored posts</li>
+            <li>Set a daily time limit on the Facebook feed</li>
+            <li>Count due cards and hidden posts in the popup</li>
+          </ul>
+        </div>
+        <img class="shot popup" src="images/popup.png" alt="Extension popup with due cards, focus time, and blocked counts" width="800" height="1928" loading="lazy" />
+      </div>
+      <div class="row">
+        <div class="text">
+          <div class="eyebrow">Write</div>
+          <h3>Keep your own notes</h3>
+          <ul>
+            <li>Markdown notebooks with folders and tags</li>
+            <li>Capture words from web pages and PDF files</li>
+            <li>Ask Gemini to make a quiz from a notebook</li>
+          </ul>
+        </div>
+        <img class="shot " src="images/notebooks.png" alt="Markdown notebook editor with a folder tree" width="1600" height="1000" loading="lazy" />
       </div>
 
       <hr class="rule" />
 
-      <div class="eyebrow">Questions</div>
+      <div class="eyebrow" id="faq">Questions</div>
       <h2 class="section-title">Before you <em>install</em>.</h2>
       <details>
         <summary>Is ScrollLearn free?</summary>
@@ -498,12 +176,16 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
         <p>Google Chrome on macOS and Windows.</p>
       </details>
 
-      <p class="small">
-        Prefer to build from source?
-        <a href="https://github.com/tasszz2k/scroll-learn/blob/main/INSTALL.md#developer-install-build-from-source">
-          Developer install instructions
-        </a>.
-      </p>
+
+      <hr class="rule" />
+
+      <div class="closing">
+        <h2 class="section-title">Start with your next <em>scroll</em>.</h2>
+        <div class="cta-row">
+          <a class="btn btn-clay" href="install.html">Install ScrollLearn</a>
+          <a class="btn btn-ghost" href="https://github.com/tasszz2k/scroll-learn">View on GitHub</a>
+        </div>
+      </div>
 
       <div class="panel">
         <h3>Found ScrollLearn useful?</h3>
@@ -527,79 +209,5 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
       </div>
     </div>
 
-    <script>
-      (function () {
-        var COMMANDS = {
-          mac: 'curl -fsSL https://raw.githubusercontent.com/tasszz2k/scroll-learn/main/install.sh | bash',
-          windows: 'powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn/main/install.ps1 | iex"'
-        };
-
-        function detectOs() {
-          var p = '';
-          if (navigator.userAgentData && navigator.userAgentData.platform) {
-            p = String(navigator.userAgentData.platform).toLowerCase();
-          } else if (navigator.platform) {
-            p = String(navigator.platform).toLowerCase();
-          }
-          var ua = (navigator.userAgent || '').toLowerCase();
-          if (p.indexOf('win') !== -1 || ua.indexOf('windows') !== -1) return 'windows';
-          if (p.indexOf('mac') !== -1 || ua.indexOf('mac') !== -1) return 'mac';
-          return 'mac';
-        }
-
-        function setOs(os) {
-          var els = document.querySelectorAll('.os-only');
-          for (var i = 0; i < els.length; i++) {
-            els[i].classList.toggle('active', els[i].classList.contains('os-' + os));
-          }
-          var toggles = document.querySelectorAll('.os-toggle button');
-          for (var j = 0; j < toggles.length; j++) {
-            var match = toggles[j].getAttribute('data-os') === os;
-            toggles[j].classList.toggle('active', match);
-            toggles[j].setAttribute('aria-selected', match ? 'true' : 'false');
-          }
-        }
-
-        var initialOs = detectOs();
-        setOs(initialOs);
-
-        var toggleButtons = document.querySelectorAll('.os-toggle button');
-        for (var k = 0; k < toggleButtons.length; k++) {
-          toggleButtons[k].addEventListener('click', function (ev) {
-            setOs(ev.currentTarget.getAttribute('data-os'));
-          });
-        }
-
-        function copyText(text, toast) {
-          function flash() {
-            if (!toast) return;
-            toast.classList.add('show');
-            setTimeout(function () { toast.classList.remove('show'); }, 1400);
-          }
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(flash, flash);
-          } else {
-            var ta = document.createElement('textarea');
-            ta.value = text;
-            document.body.appendChild(ta);
-            ta.select();
-            try { document.execCommand('copy'); } catch (e) {}
-            document.body.removeChild(ta);
-            flash();
-          }
-        }
-
-        var copyButtons = document.querySelectorAll('[data-copy]');
-        for (var m = 0; m < copyButtons.length; m++) {
-          copyButtons[m].addEventListener('click', function (ev) {
-            var os = ev.currentTarget.getAttribute('data-copy');
-            var cmd = COMMANDS[os];
-            var box = document.querySelector('[data-cmd="' + os + '"]');
-            var toast = box ? box.querySelector('.cmd-copied') : null;
-            if (cmd) copyText(cmd, toast);
-          });
-        }
-      })();
-    </script>
   </body>
 </html>
