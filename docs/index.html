@@ -3,8 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ScrollLearn - Install</title>
-    <meta name="description" content="Reclaim your attention from the algorithm. ScrollLearn injects spaced-repetition flashcards into your feed, mutes Reels and Shorts, runs IPA-level English shadowing, and pairs with a Gemini AI tutor. macOS and Windows + Chrome." />
+    <title>ScrollLearn - Turn scrolling into learning</title>
+    <link rel="icon" href="images/icon128.png" />
+    <link rel="canonical" href="https://tasszz2k.github.io/scroll-learn/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://tasszz2k.github.io/scroll-learn/" />
+    <meta property="og:title" content="ScrollLearn - Turn scrolling into learning" />
+    <meta property="og:description" content="Flashcards in your social feed, fewer distractions, and American English pronunciation practice." />
+    <meta property="og:image" content="https://tasszz2k.github.io/scroll-learn/images/quiz.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="description" content="A Chrome extension that puts spaced-repetition flashcards in your social feed, hides Reels, Shorts and ads, and trains American English pronunciation. macOS and Windows." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -134,7 +142,7 @@
         border-radius: 999px;
         padding: 4px;
         gap: 2px;
-        margin-bottom: 18px;
+        margin: 28px 0 0;
       }
       .os-toggle button {
         appearance: none;
@@ -248,7 +256,20 @@
       .footer a { color: var(--ink-4); }
       .footer-author { white-space: nowrap; }
 
+      .shot {
+        display: block; width: 100%; height: auto;
+        border: 1px solid var(--rule); border-radius: 12px;
+        margin-top: 28px;
+      }
+      .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+      .gallery figure { margin: 0; }
+      figcaption { font-size: 13px; color: var(--ink-3); margin-top: 8px; }
+      details { border-bottom: 1px solid var(--rule); padding: 16px 0; }
+      summary { cursor: pointer; font-weight: 500; }
+      details p { margin: 10px 0 0; color: var(--ink-3); font-size: 14px; }
+
       @media (max-width: 560px) {
+        .gallery { grid-template-columns: 1fr; }
         .display { font-size: 40px; }
         .wrap { padding: 40px 20px 64px; }
       }
@@ -266,10 +287,11 @@
         </svg>
       </div>
       <div class="eyebrow">Scroll &middot; Learn</div>
-      <h1 class="display">Install the <em>quiet</em> feed.</h1>
+      <h1 class="display">Turn scrolling into <em>learning</em>.</h1>
       <p class="lead">
-        ScrollLearn injects spaced-repetition flashcards into Facebook, YouTube,
-        and Instagram feeds. macOS and Windows + Chrome.
+        ScrollLearn is a free Chrome extension. It puts flashcards in your
+        Facebook, YouTube, and Instagram feeds, hides distractions, and trains
+        your American English pronunciation. For macOS and Windows.
       </p>
 
       <div class="os-toggle" role="tablist" aria-label="Choose operating system">
@@ -313,81 +335,8 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
         <span class="cmd-copied">copied</span>
       </div>
 
-      <hr class="rule" />
-
-      <div class="eyebrow">What's inside</div>
-      <h2 class="section-title">More than a <em>flashcard</em> app.</h2>
-      <p class="section-lead">
-        A pocket study system that lives wherever you scroll. Six things
-        ScrollLearn does after you click install.
-      </p>
-
-      <div class="features">
-        <div class="feature">
-          <div class="feature-index">01 / Learn</div>
-          <h3 class="feature-name">Quizzes in your feed</h3>
-          <p class="feature-body">
-            Cards appear between Facebook, YouTube, and Instagram posts
-            every <code>N</code> scrolls. Text, multiple-choice, cloze, and
-            audio formats, scheduled by the SM-2 spaced-repetition algorithm
-            so cards you struggle with come back sooner.
-          </p>
-        </div>
-
-        <div class="feature">
-          <div class="feature-index">02 / Block</div>
-          <h3 class="feature-name">A quieter feed</h3>
-          <p class="feature-body">
-            Hide Reels, Shorts, Sponsored posts, Suggested-for-you sections,
-            and posts from strangers. Add your own keyword filters,
-            organized by topic groups (politics, crypto, drama, whatever is
-            loud this week) and tracked with per-group block tallies.
-          </p>
-        </div>
-
-        <div class="feature">
-          <div class="feature-index">03 / Shadow</div>
-          <h3 class="feature-name">English shadowing</h3>
-          <p class="feature-body">
-            Foundation drills cover all 44 IPA phonemes with curated BBC
-            Learning English clips and a built-in pronunciation grader.
-            Practice mode generates scripts at your level for a four-stage
-            listen / slow / full / blind shadowing loop.
-          </p>
-        </div>
-
-        <div class="feature">
-          <div class="feature-index">04 / Capture</div>
-          <h3 class="feature-name">Capture as you read</h3>
-          <p class="feature-body">
-            Pluck any word or sentence from an allowlisted page. ScrollLearn
-            fetches the translation, dictionary senses grouped by part of
-            speech, and the morphological family. One click promotes a note
-            into a flashcard.
-          </p>
-        </div>
-
-        <div class="feature">
-          <div class="feature-index">05 / Assist</div>
-          <h3 class="feature-name">AI side panel</h3>
-          <p class="feature-body">
-            Ask Gemini to explain whatever you are looking at, summarize a
-            notebook, or generate a quiz from your notes. No API key
-            required for the chat path. Bring your own ElevenLabs or Kokoro
-            key when you want lifelike text-to-speech voices.
-          </p>
-        </div>
-
-        <div class="feature">
-          <div class="feature-index">06 / Reflect</div>
-          <h3 class="feature-name">Stats that respect you</h3>
-          <p class="feature-body">
-            Daily, weekly, and monthly recap. Retention by deck. Annual
-            heatmap. Time on task. Per-topic keyword-block tallies. No
-            leaderboards. No streak shaming.
-          </p>
-        </div>
-      </div>
+      <img class="shot" src="images/quiz.png" width="1600" height="1000"
+           alt="A ScrollLearn flashcard quiz on top of a sample social feed" />
 
       <hr class="rule" />
 
@@ -399,7 +348,7 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
         </li>
         <li>
           <strong>Right-click <code>install.command</code> &rarr; Open</strong>
-          (the first time only; macOS warns about unsigned scripts &mdash; click <em>Open</em>).
+          (the first time only; macOS warns about unsigned scripts; click <em>Open</em>).
         </li>
         <li>
           A Terminal window opens and runs the installer.
@@ -409,7 +358,7 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
           The installer <strong>opens Chrome</strong> at <code>chrome://extensions</code>
           and a <strong>Finder window</strong> with the <code>extension</code> folder highlighted.
           Toggle <strong>Developer mode</strong> in Chrome, then <strong>drag the highlighted
-          <code>extension</code> folder onto the Chrome tab</strong> &mdash; Chrome loads it.
+          <code>extension</code> folder onto the Chrome tab</strong>. Chrome loads it.
           <br />
           <em>Prefer Load unpacked?</em> Click it, then press <kbd>&#x2318; Shift .</kbd> to
           reveal the hidden <code>~/.scroll-learn</code> folder (or <kbd>&#x2318; Shift G</kbd>
@@ -437,14 +386,14 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
           It downloads the latest release into <code>%USERPROFILE%\.scroll-learn\</code>.
           <br />
           <em>If Python is missing</em>, the installer points you at
-          <code>winget install Python.Python.3</code> &mdash; install it,
+          <code>winget install Python.Python.3</code>. Install it,
           then re-run.
         </li>
         <li>
           The installer <strong>opens Chrome</strong> at <code>chrome://extensions</code>
           and an <strong>Explorer window</strong> with the <code>extension</code> folder selected.
           Toggle <strong>Developer mode</strong> in Chrome, then <strong>drag the highlighted
-          <code>extension</code> folder onto the Chrome tab</strong> &mdash; Chrome loads it.
+          <code>extension</code> folder onto the Chrome tab</strong>. Chrome loads it.
           <br />
           <em>Prefer Load unpacked?</em> Click it, then paste
           <code>%USERPROFILE%\.scroll-learn\extension</code> into the dialog.
@@ -465,6 +414,89 @@ powershell -c "iwr -useb https://raw.githubusercontent.com/tasszz2k/scroll-learn
           extension reloads. No terminal, no downloads.
         </p>
       </div>
+
+      <hr class="rule" />
+
+      <div class="eyebrow">What's inside</div>
+      <h2 class="section-title">More than a <em>flashcard</em> app.</h2>
+      <p class="section-lead">One extension for study, focus, and English practice.</p>
+
+      <div class="features">
+        <div class="feature">
+          <div class="feature-index">01 / Learn</div>
+          <h3 class="feature-name">Quizzes in your feed</h3>
+          <p class="feature-body">A card appears after every few posts. Text, choice, cloze, and audio cards. SM-2 spaced repetition brings difficult cards back sooner.</p>
+        </div>
+        <div class="feature">
+          <div class="feature-index">02 / Block</div>
+          <h3 class="feature-name">A quieter feed</h3>
+          <p class="feature-body">Hide Reels, Shorts, sponsored posts, suggestions, strangers, and posts that match your keywords. Show only non-Vietnamese videos on YouTube.</p>
+        </div>
+        <div class="feature">
+          <div class="feature-index">03 / Limit</div>
+          <h3 class="feature-name">Time limits and focus</h3>
+          <p class="feature-body">Pause the Facebook home feed after your daily budget. Get check-ins on the time you spend on distracting sites. Calm Messenger with focus mode and themes.</p>
+        </div>
+        <div class="feature">
+          <div class="feature-index">04 / Speak</div>
+          <h3 class="feature-name">Pronunciation lab</h3>
+          <p class="feature-body">48 American English sounds with videos, drills, dictation, and a check that runs on your device. Then shadow scripts in four stages.</p>
+        </div>
+        <div class="feature">
+          <div class="feature-index">05 / Capture</div>
+          <h3 class="feature-name">Read and keep</h3>
+          <p class="feature-body">Capture words from web pages and PDF files, with translations. Write Markdown notebooks with folders, tags, and search.</p>
+        </div>
+        <div class="feature">
+          <div class="feature-index">06 / Assist</div>
+          <h3 class="feature-name">AI tutor</h3>
+          <p class="feature-body">Ask Gemini to explain a card, summarize a notebook, or make a quiz. You can add your own keys for the API and for natural voices.</p>
+        </div>
+      </div>
+
+      <hr class="rule" />
+
+      <div class="eyebrow">Screenshots</div>
+      <h2 class="section-title">See it <em>work</em>.</h2>
+      <div class="gallery">
+        <figure>
+          <img class="shot" src="images/study.png" alt="Study session with a card queue" loading="lazy" width="1600" height="1000" />
+          <figcaption>Study sessions with a clear queue</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" src="images/speaking.png" alt="Grid of American English sounds" loading="lazy" width="1600" height="1000" />
+          <figcaption>A lab for every sound</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" src="images/decks.png" alt="Deck list with due cards and streak" loading="lazy" width="1600" height="1000" />
+          <figcaption>Decks, due cards, and streaks</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" src="images/notebooks.png" alt="Markdown notebook editor with a folder tree" loading="lazy" width="1600" height="1000" />
+          <figcaption>Notebooks for your own notes</figcaption>
+        </figure>
+      </div>
+
+      <hr class="rule" />
+
+      <div class="eyebrow">Questions</div>
+      <h2 class="section-title">Before you <em>install</em>.</h2>
+      <details>
+        <summary>Is ScrollLearn free?</summary>
+        <p>Yes. It is open source. Some optional voice and AI services need your own key, and those services set their own limits and prices.</p>
+      </details>
+      <details>
+        <summary>Why is it not in the Chrome Web Store?</summary>
+        <p>You install it as an unpacked extension from a GitHub release. The installer guides you, and later updates need one click.</p>
+      </details>
+      <details>
+        <summary>Where is my data?</summary>
+        <p>Cards, notes, and settings stay in your browser. There is no ScrollLearn server or account. Translation, AI, voice, and speech features send data to outside services when you use them. See the <a href="privacy.html">privacy policy</a>.</p>
+      </details>
+      <details>
+        <summary>Which browsers work?</summary>
+        <p>Google Chrome on macOS and Windows.</p>
+      </details>
 
       <p class="small">
         Prefer to build from source?
