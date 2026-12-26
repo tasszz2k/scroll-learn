@@ -4,6 +4,14 @@ All notable changes to ScrollLearn will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.32.0](https://github.com/tasszz2k/scroll-learn/compare/v1.31.0...v1.32.0) (2026-12-26)
+
+
+### Features
+
+* add English-only YouTube filter, dictation practice, answer sounds and dashboard start page ([ef09088](https://github.com/tasszz2k/scroll-learn/commit/ef0908862ddd3871c84ece0baab492f3ef79b635))
+* **shadow:** add IPA learning path, word audio, on-device scorer, multi-key Gemini and dev reload ([21d900c](https://github.com/tasszz2k/scroll-learn/commit/21d900cc8423a3b1eb32bc8a610f6ef4ebba05b1))
+
 ## [1.31.0](https://github.com/tasszz2k/scroll-learn/compare/v1.30.1...v1.31.0) (2026-12-15)
 
 
